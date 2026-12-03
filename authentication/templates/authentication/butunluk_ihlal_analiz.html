@@ -1,0 +1,204 @@
+{% extends 'authentication/base.html' %}
+{% load static %}
+{% load custom_filters %}
+
+{% block title %}Bütünlük İhlali Analizi{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <h1 class="pm-sr-only">Bütünlük denetimi</h1>
+    
+    <div class="search-bar my-4">
+        <form action="" method="get" class="d-flex justify-content-center">
+            <div class="input-group" style="max-width: 600px;">
+                <input type="text" name="q" class="form-control" aria-label="Cihaz adı, IP veya MAC adresi ara" placeholder="Cihaz adı, IP veya MAC" value="{{ query }}">
+                <button type="submit" class="pm-button btn btn-outline-primary">
+                    <svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#search"></use></svg> Ara
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <hr class="my-3">
+
+    <h2 class="mt-3 mb-3">Kayıtlı cihazların bütünlük durumu</h2>
+    {% if integrity_records %}
+    <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+        {% for record in integrity_records %}
+        <div class="col">
+            <div class="pm-card card h-100 shadow-sm border-{{ record.integrity_status|butunluk_status_renk }}">
+                <div class="card-body">
+                    <h5 class="card-title d-flex align-items-center">
+                        <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-primary"><use href="/ui/ikonlar.svg#monitor"></use></svg>
+                        {{ record.hostname|default:"Bilinmiyor" }}
+                    </h5>
+                    <p class="card-text mb-1">
+                        <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-secondary"><use href="/ui/ikonlar.svg#network"></use></svg>
+                        <strong>IP Adresi:</strong> {{ record.ip_address|default:"Bilinmiyor" }}
+                    </p>
+                    <p class="card-text mb-1">
+                        <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-secondary"><use href="/ui/ikonlar.svg#fingerprint"></use></svg>
+                        <strong>MAC Adresi:</strong> {{ record.mac_address }}
+                    </p>
+                    <p class="card-text mb-1 small text-muted">
+                        <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-secondary"><use href="/ui/ikonlar.svg#fingerprint"></use></svg>
+                        <strong>Bütünlük özeti:</strong> {{ record.integrity_hash|truncatechars:40 }}
+                    </p>
+                    <p class="card-text mb-1">
+                        <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-secondary"><use href="/ui/ikonlar.svg#clock"></use></svg>
+                        <strong>Son Kontrol:</strong> {{ record.updated_at|date:"d.m.Y H:i" }}
+                    </p>
+                    <div class="mt-3">
+                        <span class="badge rounded-pill bg-{{ record.integrity_status|butunluk_status_renk }} text-capitalize">
+                            {{ record.integrity_status|butunluk_status_yazi }}
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="alert alert-warning text-center" role="alert">
+        <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#triangle-alert"></use></svg> Sistemde kayıtlı bütünlük bilgisi olan bir cihaz bulunmamaktadır.
+    </div>
+    {% endif %}
+
+    <hr class="my-3">
+
+    <h2>Bütünlük ihlalleri</h2>
+    {% if threat_records %}
+    <div class="table-responsive">
+        <table class="table pm-device-table table-striped table-hover">
+            <thead>
+                <tr>
+                    <th>Cihaz adı</th>
+                    <th>IP Adresi</th>
+                    <th>MAC Adresi</th>
+                    <th>Tehdit Seviyesi</th>
+                    <th>İhlal Nedeni</th>
+                    <th>Tespit Tarihi</th>
+                    <th>Durum</th>
+                    <th>İşlemler</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for threat in threat_records %}
+                <tr>
+                    <td>{{ threat.user.hostname|default:"Bilinmiyor" }}</td>
+                    <td>{{ threat.user.ip_address|default:"Bilinmiyor" }}</td>
+                    <td>{{ threat.mac_address }}</td>
+                    <td>
+                        <span class="badge bg-danger">{{ threat.get_threat_level_display }}</span>
+                    </td>
+                    <td>{{ threat.threat_reason|default:"Belirtilmemiş" }}</td>
+                    <td>{{ threat.detected_at|date:"d.m.Y H:i" }}</td>
+                    <td>
+                        {% if threat.is_resolved %}
+                            <span class="badge bg-success">Çözüldü</span>
+                        {% else %}
+                            <span class="badge bg-danger">Çözülmedi</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if not threat.is_resolved %}
+                            <button class="pm-button btn btn-sm btn-success resolve-btn" data-threat-id="{{ threat.id }}">Çözüldü Olarak İşaretle</button>
+                        {% else %}
+                            <button class="pm-button btn btn-sm btn-danger delete-btn" data-threat-id="{{ threat.id }}">Sil</button>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="alert alert-success text-center" role="alert">
+        <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#circle-check"></use></svg> Şu anda bütünlük ihlali olan bir cihaz bulunmamaktadır.
+    </div>
+    {% endif %}
+</div>
+
+<script>document.addEventListener("DOMContentLoaded", (function() {
+    document.querySelectorAll(".resolve-btn").forEach((button => {
+        button.addEventListener("click", (function() {
+            const threatId = this.getAttribute("data-threat-id");
+            if (confirm("Bu tehdidi çözüldü olarak işaretlemek istediğinizden emin misiniz? Bu işlem, cihazın bütünlük hash değerini en son bildirilen hash ile güncelleyecektir.")) {
+                fetch(`/api/butunluk/resolve/${threatId}/`, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRFToken": "{{ csrf_token }}"
+                    },
+                    body: JSON.stringify({})
+                }).then((response => {
+                    if (!response.ok) {
+                        return response.json().then((errorData => {
+                            throw new Error(errorData.message || "İşlem başarısız oldu.");
+                        }));
+                    }
+                    return response.json();
+                })).then((data => {
+                    alert(data.message);
+                    window.location.reload();
+                })).catch((error => {
+                    console.error("Hata:", error);
+                    alert("Bir hata oluştu: " + error.message);
+                }));
+            }
+        }));
+    }));
+    document.querySelectorAll(".delete-btn").forEach((button => {
+        button.addEventListener("click", (function() {
+            const threatId = this.getAttribute("data-threat-id");
+            if (confirm("Bu tehdit kaydını kalıcı olarak silmek istediğinizden emin misiniz?")) {
+                fetch(`/api/butunluk/delete/${threatId}/`, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRFToken": "{{ csrf_token }}"
+                    },
+                    body: JSON.stringify({})
+                }).then((response => {
+                    if (!response.ok) {
+                        return response.json().then((errorData => {
+                            throw new Error(errorData.message || "İşlem başarısız oldu.");
+                        }));
+                    }
+                    return response.json();
+                })).then((data => {
+                    alert(data.message);
+                    window.location.reload();
+                })).catch((error => {
+                    console.error("Hata:", error);
+                    alert("Bir hata oluştu: " + error.message);
+                }));
+            }
+        }));
+    }));
+}));</script>
+<style>
+    .border-ok { border-left: 4px solid var(--bs-success); }
+    .bg-ok { background-color: var(--bs-success) !important; color: white !important; }
+    .border-compromised { border-left: 4px solid var(--bs-danger); }
+    .bg-compromised { background-color: var(--bs-danger) !important; color: white !important; }
+
+    .card {                                                                 
+        transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+        border-radius: 10px;
+    }
+    .card:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+    }
+    .card-title {
+        border-bottom: 1px solid #eee;
+        padding-bottom: 10px;
+        margin-bottom: 15px;
+    }
+    .badge.rounded-pill {
+        font-size: 0.8em;
+        padding: 5px 10px;
+    }
+</style>
+{% endblock %}

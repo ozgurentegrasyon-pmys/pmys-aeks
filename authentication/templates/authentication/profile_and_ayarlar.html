@@ -1,0 +1,399 @@
+{% extends 'authentication/base.html' %}
+{% load static %}
+
+{% block title %}Profil ve Ayarlar{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-1">
+    <div class="row justify-content-center">
+        <div class="col-md-10 col-lg-10">
+            <div class="pm-card card shadow-sm mb-4">
+                <div class="card-header bg-primary text-white">
+                    <h1 class="pm-page-title">Ağ, RADIUS ve yönetici ayarları</h1>
+                </div>
+                <div class="card-body">
+                    <div class="mb-4">
+                        <h5><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#user-round"></use></svg>Yönetici kullanıcı adı</h5>
+                        <hr>
+                        <div class="input-group mb-3">
+                            <span class="input-group-text"><svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#pencil"></use></svg></span>
+                            <input type="text" id="adminUsername" aria-label="Yönetici kullanıcı adı" class="form-control" placeholder="Yönetici Adı" disabled>
+                            <button class="pm-button btn btn-outline-primary" type="button" id="editUsernameBtn"><svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#pencil"></use></svg> Değiştir</button>
+                        </div>
+                        <div id="usernameEditForm" style="display: none;">
+                            <div class="mb-3">
+                                <label for="newUsername" class="form-label">Yeni Yönetici Adı</label>
+                                <input type="text" class="form-control" id="newUsername" placeholder="Yeni kullanıcı adını giriniz">
+                            </div>
+                            <div class="mb-3" id="currentPasswordForUsernameDiv" style="display: none;">
+                                <label for="currentPasswordForUsername" class="form-label">Şifre (Kullanıcı adını değiştirmek için)</label>
+                                <input type="password" class="form-control" id="currentPasswordForUsername" placeholder="Mevcut şifrenizi girin">
+                            </div>
+                            <button class="pm-button btn btn-success me-2" id="saveUsernameBtn"><svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#check"></use></svg> Kaydet</button>
+                            <button class="pm-button btn btn-secondary" id="cancelUsernameEditBtn"><svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#x"></use></svg> İptal</button>
+                        </div>
+                        <div id="usernameMessage" class="mt-2"></div>
+                    </div>
+
+                    <div class="mb-4">
+                        <h5><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#lock-keyhole"></use></svg>Kilit parolası</h5>
+                        <hr>
+                        <div class="alert alert-info d-flex align-items-center" role="alert" id="passwordStatusMessage">
+                            <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#info"></use></svg>
+                            <span id="passwordStatusText">Şifre ayarlanmamış. Bir şifre belirleyebilirsiniz.</span>
+                        </div>
+                        <button class="pm-button btn btn-warning w-100" type="button" id="togglePasswordFormBtn">
+                            <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#key-round"></use></svg> <span id="togglePasswordBtnText">Şifre Belirle</span>
+                        </button>
+
+                        <div id="passwordForm" class="mt-3" style="display: none;">
+                            <div id="currentPasswordDiv" class="mb-3" style="display: none;">
+                                <label for="currentPassword" class="form-label">Mevcut Şifre</label>
+                                <input type="password" class="form-control" id="currentPassword" placeholder="Mevcut şifrenizi girin">
+                            </div>
+                            <div class="mb-3">
+                                <label for="newPassword" class="form-label">Yeni parola</label>
+                                <input type="password" class="form-control" id="newPassword" placeholder="Yeni şifrenizi girin">
+                            </div>
+                            <div class="mb-3">
+                                <label for="confirmNewPassword" class="form-label">Yeni parolayi Onayla</label>
+                                <input type="password" class="form-control" id="confirmNewPassword" placeholder="Yeni şifrenizi tekrar girin">
+                            </div>
+                            <button class="pm-button btn btn-success me-2" id="setPasswordBtn"><svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#save"></use></svg> Şifreyi Kaydet</button>
+                            <button class="pm-button btn btn-danger" id="removePasswordBtn" style="display: none;"><svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#trash-2"></use></svg> Şifreyi Kaldır</button>
+                            <button class="pm-button btn btn-secondary" id="cancelPasswordEditBtn"><svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#x"></use></svg> İptal</button>
+                        </div>
+                        <div id="passwordMessage" class="mt-2"></div>
+                    </div>
+
+                    <div class="mb-4">
+                        <h5><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#network"></use></svg>Ağ bileşenleri</h5>
+                        <hr>
+                        <div id="networkSettingsForm">
+                            <div class="mb-3">
+                                <label for="apIpInput" class="form-label">Erişim Noktası (AP) IP Adresi</label>
+                                <input type="text" class="form-control" id="apIpInput" placeholder="Örn: 192.168.1.10">
+                            </div>
+                            <div class="mb-3">
+                                <label for="firewallIpInput" class="form-label">Güvenlik Duvarı (Firewall) IP Adresi</label>
+                                <input type="text" class="form-control" id="firewallIpInput" placeholder="Örn: 10.0.0.1">
+                            </div>
+                            <div class="mb-3">
+                                <label for="coaPortInput" class="form-label">CoA (Change of Authorization) Portu</label>
+                                <input type="number" class="form-control" id="coaPortInput" placeholder="Örn: 3799">
+                            </div>
+                            <div class="mb-3">
+                                <label for="switchIpInput" class="form-label">Anahtar (Switch) IP Adresi</label>
+                                <input type="text" class="form-control" id="switchIpInput" placeholder="Örn: 192.168.1.20">
+                            </div>
+                            <div class="mb-3">
+                                <label for="sharedSecretKeyInput" class="form-label">Paylaşılan Gizli Anahtar</label>
+                                <input type="password" class="form-control" id="sharedSecretKeyInput" maxlength="255" autocomplete="new-password" placeholder="Ağ cihazları ile RADIUS iletişimi için gizli anahtar">
+                            </div>
+                            <button class="pm-button btn btn-primary w-100" id="saveNetworkSettingsBtn"><svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#save"></use></svg> Ağ Ayarlarını Kaydet</button>
+                        </div>
+                        <div id="networkSettingsMessage" class="mt-2"></div>
+                        <div class="mt-4 border-top pt-3">
+                            <h6>RADIUS sunucu güveni</h6>
+                            <p class="text-muted small">802.1X istemci ayarlarında bu CA sertifikasını güvenilen sunucu sertifikası olarak kullanın.</p>
+                            <a class="pm-button btn btn-outline-primary" href="/apps/aeks/api/radius/server-ca/" download="pmys-radius-ca.pem">
+                                <svg aria-hidden="true" focusable="false" class="pm-icon me-2" aria-hidden="true"><use href="/ui/ikonlar.svg#arrow-down-to-line"></use></svg>RADIUS sunucu CA sertifikasını indir
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>document.addEventListener("DOMContentLoaded", (function() {
+    const adminUsernameInput = document.getElementById("adminUsername");
+    const editUsernameBtn = document.getElementById("editUsernameBtn");
+    const usernameEditForm = document.getElementById("usernameEditForm");
+    const newUsernameInput = document.getElementById("newUsername");
+    const currentPasswordForUsernameDiv = document.getElementById("currentPasswordForUsernameDiv");
+    const currentPasswordForUsernameInput = document.getElementById("currentPasswordForUsername");
+    const saveUsernameBtn = document.getElementById("saveUsernameBtn");
+    const cancelUsernameEditBtn = document.getElementById("cancelUsernameEditBtn");
+    const usernameMessage = document.getElementById("usernameMessage");
+    const passwordStatusMessage = document.getElementById("passwordStatusMessage");
+    const passwordStatusText = document.getElementById("passwordStatusText");
+    const togglePasswordFormBtn = document.getElementById("togglePasswordFormBtn");
+    const togglePasswordBtnText = document.getElementById("togglePasswordBtnText");
+    const passwordForm = document.getElementById("passwordForm");
+    const currentPasswordDiv = document.getElementById("currentPasswordDiv");
+    const currentPasswordInput = document.getElementById("currentPassword");
+    const newPasswordInput = document.getElementById("newPassword");
+    const confirmNewPasswordInput = document.getElementById("confirmNewPassword");
+    const setPasswordBtn = document.getElementById("setPasswordBtn");
+    const removePasswordBtn = document.getElementById("removePasswordBtn");
+    const cancelPasswordEditBtn = document.getElementById("cancelPasswordEditBtn");
+    const passwordMessage = document.getElementById("passwordMessage");
+    let hasPassword = false;
+    const apIpInput = document.getElementById("apIpInput");
+    const firewallIpInput = document.getElementById("firewallIpInput");
+    const coaPortInput = document.getElementById("coaPortInput");
+    const switchIpInput = document.getElementById("switchIpInput");
+    const saveNetworkSettingsBtn = document.getElementById("saveNetworkSettingsBtn");
+    let networkRevision = null;
+    const networkSettingsMessage = document.getElementById("networkSettingsMessage");
+    const sharedSecretKeyInput = document.getElementById("sharedSecretKeyInput");
+    function fetchAdminInfo() {
+        fetch("/api/admin/profile/").then((response => response.json())).then((data => {
+            if (data.username) {
+                adminUsernameInput.value = data.username;
+            }
+            hasPassword = data.has_password;
+            updatePasswordSectionUI();
+            updateUsernameSectionUI();
+            apIpInput.value = data.ap_ip || "";
+            firewallIpInput.value = data.firewall_ip || "";
+            coaPortInput.value = data.coa_port || "";
+            switchIpInput.value = data.switch_ip || "";
+            networkRevision = data.revision;
+            sharedSecretKeyInput.value = "";
+            sharedSecretKeyInput.placeholder = data.has_shared_secret ? "Kayıtlı anahtarı değiştirmek için yazın" : "Yeni paylaşılan anahtar";
+        })).catch((error => {
+            console.error("Error fetching admin info:", error);
+            usernameMessage.innerHTML = '<div class="alert alert-danger">Yönetici bilgileri yüklenirken bir hata oluştu.</div>';
+            passwordMessage.innerHTML = '<div class="alert alert-danger">Şifre durumu yüklenirken bir hata oluştu.</div>';
+            networkSettingsMessage.innerHTML = '<div class="alert alert-danger">Ağ ayarları yüklenirken bir hata oluştu.</div>';
+        }));
+    }
+    fetchAdminInfo();
+    function updateUsernameSectionUI() {
+        if (hasPassword) {
+            currentPasswordForUsernameDiv.style.display = "block";
+        } else {
+            currentPasswordForUsernameDiv.style.display = "none";
+            currentPasswordForUsernameInput.value = "";
+        }
+    }
+    editUsernameBtn.addEventListener("click", (function() {
+        usernameEditForm.style.display = "block";
+        newUsernameInput.value = adminUsernameInput.value;
+        editUsernameBtn.style.display = "none";
+        usernameMessage.innerHTML = "";
+        updateUsernameSectionUI();
+    }));
+    cancelUsernameEditBtn.addEventListener("click", (function() {
+        usernameEditForm.style.display = "none";
+        editUsernameBtn.style.display = "inline-block";
+        usernameMessage.innerHTML = "";
+        newUsernameInput.value = "";
+        currentPasswordForUsernameInput.value = "";
+        currentPasswordForUsernameDiv.style.display = "none";
+    }));
+    saveUsernameBtn.addEventListener("click", (function() {
+        const newUsername = newUsernameInput.value.trim();
+        const currentPassword = currentPasswordForUsernameInput.value.trim();
+        if (!newUsername) {
+            usernameMessage.innerHTML = '<div class="alert alert-danger">Yeni kullanıcı adı boş olamaz.</div>';
+            return;
+        }
+        const data = {
+            new_username: newUsername
+        };
+        if (hasPassword) {
+            if (!currentPassword) {
+                usernameMessage.innerHTML = '<div class="alert alert-danger">Kullanıcı adını değiştirmek için mevcut şifrenizi girmeniz gerekiyor.</div>';
+                return;
+            }
+            data.current_password = currentPassword;
+        }
+        fetch("/api/admin/profile/update-username/", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": getCookie("csrftoken")
+            },
+            body: JSON.stringify(data)
+        }).then((response => response.json().then((res => ({
+            status: response.status,
+            body: res
+        }))))).then((({status: status, body: body}) => {
+            if (status === 200) {
+                usernameMessage.innerHTML = `<div class="alert alert-success">${body.message}</div>`;
+                adminUsernameInput.value = newUsername;
+                cancelUsernameEditBtn.click();
+                fetchAdminInfo();
+                const event = new CustomEvent("adminUsernameUpdated");
+                window.dispatchEvent(event);
+            } else {
+                usernameMessage.innerHTML = `<div class="alert alert-danger">${body.error || "Kullanıcı adı güncellenirken bir hata oluştu."}</div>`;
+            }
+        })).catch((error => {
+            console.error("Error updating username:", error);
+            usernameMessage.innerHTML = '<div class="alert alert-danger">Sunucuya bağlanırken bir hata oluştu.</div>';
+        }));
+    }));
+    function updatePasswordSectionUI() {
+        if (hasPassword) {
+            passwordStatusText.textContent = "Şifre ayarlanmış. Şifrenizi değiştirebilir veya kaldırabilirsiniz.";
+            passwordStatusMessage.classList.remove("alert-info");
+            passwordStatusMessage.classList.add("alert-success");
+            togglePasswordBtnText.textContent = "Şifreyi Değiştir/Kaldır";
+            removePasswordBtn.style.display = "inline-block";
+            if (passwordForm.style.display === "block") {
+                currentPasswordDiv.style.display = "block";
+            }
+        } else {
+            passwordStatusText.textContent = "Şifre ayarlanmamış. Bir şifre belirleyebilirsiniz.";
+            passwordStatusMessage.classList.remove("alert-success");
+            passwordStatusMessage.classList.add("alert-info");
+            togglePasswordBtnText.textContent = "Şifre Belirle";
+            removePasswordBtn.style.display = "none";
+            currentPasswordDiv.style.display = "none";
+        }
+        currentPasswordInput.value = "";
+        newPasswordInput.value = "";
+        confirmNewPasswordInput.value = "";
+    }
+    togglePasswordFormBtn.addEventListener("click", (function() {
+        passwordForm.style.display = passwordForm.style.display === "none" ? "block" : "none";
+        passwordMessage.innerHTML = "";
+        updatePasswordSectionUI();
+    }));
+    cancelPasswordEditBtn.addEventListener("click", (function() {
+        passwordForm.style.display = "none";
+        passwordMessage.innerHTML = "";
+        currentPasswordInput.value = "";
+        newPasswordInput.value = "";
+        confirmNewPasswordInput.value = "";
+        currentPasswordDiv.style.display = "none";
+    }));
+    setPasswordBtn.addEventListener("click", (function() {
+        const currentPassword = currentPasswordInput.value.trim();
+        const newPassword = newPasswordInput.value.trim();
+        const confirmNewPassword = confirmNewPasswordInput.value.trim();
+        if (newPassword !== confirmNewPassword) {
+            passwordMessage.innerHTML = '<div class="alert alert-danger">Yeni şifreler uyuşmuyor.</div>';
+            return;
+        }
+        if (!newPassword) {
+            passwordMessage.innerHTML = '<div class="alert alert-danger">Yeni şifre boş olamaz.</div>';
+            return;
+        }
+        const data = {
+            new_password: newPassword
+        };
+        if (hasPassword) {
+            if (!currentPassword) {
+                passwordMessage.innerHTML = '<div class="alert alert-danger">Şifreyi değiştirmek için mevcut şifrenizi girmeniz gerekiyor.</div>';
+                return;
+            }
+            data.current_password = currentPassword;
+        }
+        fetch("/api/admin/profile/set-password/", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": getCookie("csrftoken")
+            },
+            body: JSON.stringify(data)
+        }).then((response => response.json().then((res => ({
+            status: response.status,
+            body: res
+        }))))).then((({status: status, body: body}) => {
+            if (status === 200) {
+                passwordMessage.innerHTML = `<div class="alert alert-success">${body.message}</div>`;
+                passwordForm.style.display = "none";
+                fetchAdminInfo();
+            } else {
+                passwordMessage.innerHTML = `<div class="alert alert-danger">${body.error || "Şifre ayarlanırken/güncellenirken bir hata oluştu."}</div>`;
+            }
+        })).catch((error => {
+            console.error("Error setting/updating password:", error);
+            passwordMessage.innerHTML = '<div class="alert alert-danger">Sunucuya bağlanırken bir hata oluştu.</div>';
+        }));
+    }));
+    removePasswordBtn.addEventListener("click", (function() {
+        const currentPassword = currentPasswordInput.value.trim();
+        if (!hasPassword) {
+            passwordMessage.innerHTML = '<div class="alert alert-info">Zaten ayarlanmış bir şifre yok.</div>';
+            return;
+        }
+        if (!currentPassword) {
+            passwordMessage.innerHTML = '<div class="alert alert-danger">Şifreyi kaldırmak için mevcut şifrenizi girmeniz gerekiyor.</div>';
+            return;
+        }
+        fetch("/api/admin/profile/remove-password/", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": getCookie("csrftoken")
+            },
+            body: JSON.stringify({
+                current_password: currentPassword
+            })
+        }).then((response => response.json().then((res => ({
+            status: response.status,
+            body: res
+        }))))).then((({status: status, body: body}) => {
+            if (status === 200) {
+                passwordMessage.innerHTML = `<div class="alert alert-success">${body.message}</div>`;
+                passwordForm.style.display = "none";
+                fetchAdminInfo();
+            } else {
+                passwordMessage.innerHTML = `<div class="alert alert-danger">${body.error || "Şifre kaldırılırken bir hata oluştu."}</div>`;
+            }
+        })).catch((error => {
+            console.error("Error removing password:", error);
+            passwordMessage.innerHTML = '<div class="alert alert-danger">Sunucuya bağlanırken bir hata oluştu.</div>';
+        }));
+    }));
+    saveNetworkSettingsBtn.addEventListener("click", (function() {
+        if (networkRevision === null) return;
+        const data = {
+            revision: networkRevision,
+            ap_ip: apIpInput.value.trim(),
+            firewall_ip: firewallIpInput.value.trim(),
+            coa_port: coaPortInput.value.trim(),
+            switch_ip: switchIpInput.value.trim(),
+            shared_secret_key: sharedSecretKeyInput.value
+        };
+        fetch("/api/admin/settings/network/", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": getCookie("csrftoken")
+            },
+            body: JSON.stringify(data)
+        }).then((response => response.json().then((res => ({
+            status: response.status,
+            body: res
+        }))))).then((({status: status, body: body}) => {
+            if (status === 200) {
+                networkSettingsMessage.innerHTML = `<div class="alert alert-success">${body.message}</div>`;
+                fetchAdminInfo();
+            } else {
+                const error = document.createElement("div");
+                error.className = "alert alert-danger";
+                error.textContent = body.error || "Ağ ayarları güncellenemedi.";
+                networkSettingsMessage.replaceChildren(error);
+                if (status === 409) fetchAdminInfo();
+            }
+        })).catch((error => {
+            console.error("Error updating network settings:", error);
+            networkSettingsMessage.innerHTML = '<div class="alert alert-danger">Sunucuya bağlanırken bir hata oluştu.</div>';
+        }));
+    }));
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== "") {
+            const cookies = document.cookie.split(";");
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === name + "=") {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+}));</script>
+{% endblock %}

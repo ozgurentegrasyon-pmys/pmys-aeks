@@ -1,0 +1,212 @@
+{% extends 'authentication/base.html' %}
+{% load static %}
+
+{% block title %}Olay günlükleri{% endblock %}
+
+{% block content %}
+<style>
+    .modern-log-container {
+        padding: 2rem;
+        background-color: var(--pm-surface);
+    }
+
+    .log-card {
+        border-radius: 12px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+        overflow: hidden;
+    }
+    .log-header {
+        background: linear-gradient(90deg, var(--pm-accent), var(--pm-accent));
+        color: white;
+        padding: 1.5rem 2rem;
+        border-bottom: none;
+    }
+    .log-header h4 {
+        font-weight: 600;
+        letter-spacing: 0.5px;
+    }
+
+    .log-search-bar .form-control {
+        border-radius: 25px;
+        border: none;
+        padding: 0.75rem 1.25rem;
+    }
+    .log-search-bar .btn {
+        border-radius: 25px;
+        font-weight: 500;
+        transition: transform 0.2s ease-in-out;
+    }
+    .log-search-bar .btn:hover {
+        transform: scale(1.05);
+    }
+
+    .log-table {
+        margin-bottom: 0;
+    }
+    .log-table th {
+        font-weight: 700;
+        color: var(--pm-muted);
+        background-color: var(--pm-line);
+        border-bottom: 2px solid var(--pm-line);
+        padding: 1rem 1.5rem;
+    }
+    .log-table td {
+        padding: 1rem 1.5rem;
+        vertical-align: middle;
+        font-size: 0.95rem;
+        color: var(--pm-ink);
+    }
+    .log-table tbody tr:hover {
+        background-color: var(--pm-soft);
+        transform: translateY(-2px);
+        box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+    }
+
+    .log-action-type {
+        font-weight: 600;
+        padding: 0.25rem 0.75rem;
+        border-radius: 12px;
+        display: inline-block;
+        font-size: 0.8rem;
+    }
+    .type-success { background-color: var(--pm-success-soft); color: var(--pm-success); } 
+    .type-warning { background-color: var(--pm-warning-soft); color: var(--pm-warning); } 
+    .type-danger { background-color: var(--pm-danger-soft); color: var(--pm-danger); } 
+    .type-info { background-color: var(--pm-info-soft); color: var(--pm-info); } 
+
+    .pagination-container {
+        padding-top: 1.5rem;
+    }
+    .pagination-container .page-item a, 
+    .pagination-container .page-item span {
+        border-radius: 50%;
+        width: 40px;
+        height: 40px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 4px;
+        transition: all 0.3s ease;
+    }
+    .pagination-container .page-link {
+        color: var(--pm-muted);
+        border: 1px solid var(--pm-line);
+    }
+    .pagination-container .page-item.active .page-link {
+        background-color: var(--pm-accent);
+        border-color: var(--pm-accent);
+        color: var(--pm-on-accent);
+        box-shadow: none;
+    }
+</style>
+
+<div class="modern-log-container">
+    <div class="log-card">
+        <div class="log-header d-flex justify-content-between align-items-center">
+            <h1 class="pm-page-title">İşlem kayıtları</h1>
+            <div class="log-search-bar">
+                <form action="{% url 'log_olay_yonetimi' %}" method="get" class="d-flex">
+                    <input type="text" name="q" class="form-control me-2" 
+                           aria-label="İşlem kayıtlarında ara" placeholder="Kayıtlarda ara" value="{{ query|default_if_none:'' }}">
+                    <button type="submit" class="pm-button btn btn-light">Ara</button>
+                </form>
+            </div>
+        </div>
+        <div class="card-body">
+            {% if logs %}
+            <div class="table-responsive">
+                <table class="table pm-time-table table-borderless log-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Zaman</th>
+                            <th scope="col">İşlem türü</th>
+                            <th scope="col">Kullanıcı</th>
+                            <th scope="col">Mesaj</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for log in logs %}
+                        <tr>
+                            <td>{{ log.action_time|date:"d.m.Y H:i:s" }}</td>
+                            <td>
+                                {% if "başarılı" in log.action_type|lower or "oluşturuldu" in log.action_type|lower or "açıldı" in log.action_type|lower %}
+                                <span class="log-action-type type-success">{{ log.action_type }}</span>
+                                {% elif "hata" in log.action_type|lower %}
+                                <span class="log-action-type type-danger">{{ log.action_type }}</span>
+                                {% elif "kilitlendi" in log.action_type|lower or "reddedildi" in log.action_type|lower or "silindi" in log.action_type|lower %}
+                                <span class="log-action-type type-warning">{{ log.action_type }}</span>
+                                {% else %}
+                                <span class="log-action-type type-info">{{ log.action_type }}</span>
+                                {% endif %}
+                            </td>
+                            <td>{{ log.user.username|default:"Sistem" }}</td>
+                            <td>{{ log.message }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="alert alert-info border-left-info" role="alert">
+                <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#info"></use></svg>
+                {% if query %}
+                    '{{ query }}' için günlük kaydı bulunamadı.
+                {% else %}
+                    Henüz günlük kaydı yok.
+                {% endif %}
+            </div>
+            {% endif %}
+
+            {% if logs.has_other_pages %}
+            <div class="pagination-container">
+                <nav aria-label="Sayfalama">
+                    <ul class="pagination justify-content-center flex-wrap">
+                        {% if logs.has_previous %}
+                            <li class="page-item">
+                                <a class="page-link" href="?page={{ logs.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}" aria-label="Önceki">
+                                    <span aria-hidden="true">&laquo;</span>
+                                </a>
+                            </li>
+                        {% else %}
+                            <li class="page-item disabled">
+                                <a class="page-link" href="#" aria-label="Önceki">
+                                    <span aria-hidden="true">&laquo;</span>
+                                </a>
+                            </li>
+                        {% endif %}
+
+                        {% for i in logs.paginator.page_range %}
+                            {% if logs.number == i %}
+                                <li class="page-item active"><span class="page-link">{{ i }}</span></li>
+                            {% elif i > logs.number|add:'-3' and i < logs.number|add:'3' %}
+                                <li class="page-item">
+                                    <a class="page-link" href="?page={{ i }}{% if query %}&q={{ query|urlencode }}{% endif %}">{{ i }}</a>
+                                </li>
+                            {% endif %}
+                        {% endfor %}
+
+                        {% if logs.has_next %}
+                            <li class="page-item">
+                                <a class="page-link" href="?page={{ logs.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}" aria-label="Sonraki">
+                                    <span aria-hidden="true">&raquo;</span>
+                                </a>
+                            </li>
+                        {% else %}
+                            <li class="page-item disabled">
+                                <a class="page-link" href="#" aria-label="Sonraki">
+                                    <span aria-hidden="true">&raquo;</span>
+                                </a>
+                            </li>
+                        {% endif %}
+                    </ul>
+                </nav>
+            </div>
+            <div class="text-center mt-3 text-muted">
+                <small>Sayfa {{ logs.number }} / {{ logs.paginator.num_pages }}</small>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

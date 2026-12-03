@@ -1,0 +1,69 @@
+{% extends 'authentication/base.html' %}
+{% block title %}Modül bilgisi | AEKS{% endblock %}
+{% block content %}
+<article class="aeks-guide">
+    <h1 class="pm-page-title">AEKS kullanım rehberi</h1>
+    <section class="pm-card card p-3">
+        <h2>Cihazlar</h2>
+        <dl>
+            <dt><a href="{% url 'device_list' %}">Kayıtlı cihazlar</a></dt>
+            <dd>Cihaz kayıtlarını arayın. Ayrıntılarda cihaz kimliğini, bağlantı durumunu ve güvenlik puanını görebilirsiniz.</dd>
+            <dt><a href="{% url 'all_devices' %}">Tüm cihazlar</a></dt>
+            <dd>Ağa bağlanmış cihazları ada veya adrese göre arayın. Durum filtresiyle çevrimiçi, çevrimdışı veya kimliği doğrulanmamış kayıtları ayırabilirsiniz.</dd>
+            <dt><a href="{% url 'online_devices' %}">Çevrimiçi cihazlar</a></dt>
+            <dd>Son 16 dakika içinde görülen cihazları listeler.</dd>
+            <dt><a href="{% url 'anonymous_devices' %}">Doğrulanmamış cihazlar</a></dt>
+            <dd>Kimliği doğrulanmamış cihazların bildirdiği bilgileri inceleyin.</dd>
+            <dt><a href="{% url 'dashboard' %}">Cihaz istatistikleri</a></dt>
+            <dd>Bağlantı durumu, keşif, tehdit ve erişim rolü dağılımlarını karşılaştırın. Yapılacaklar bölümünde takip etmek istediğiniz işleri kaydedebilirsiniz.</dd>
+        </dl>
+    </section>
+    <section class="pm-card card p-3">
+        <h2>Erişim</h2>
+        <dl>
+            <dt><a href="{% url 'pending_list' %}">Onay bekleyenler</a></dt>
+            <dd>Bağlantı isteğinin ayrıntılarında cihaz kimliğini ve güvenlik değerlendirmesini inceleyebilirsiniz.</dd>
+            <dt><a href="{% url 'forum_yetki_new' %}">Erişim izinleri</a></dt>
+            <dd>Kayıtlı cihazın mevcut rolünü ve rol seçeneğine karşılık gelen RADIUS grubunu gösterir.</dd>
+        </dl>
+    </section>
+    <section class="pm-card card p-3">
+        <h2>Ağ keşfi</h2>
+        <dl>
+            <dt><a href="{% url 'ag_tarama_sistem' %}">Ağ keşfi</a></dt>
+            <dd>Kayıtlı cihazları, bekleyen başvuruları ve önceki envanteri görüntüleyin.</dd>
+        </dl>
+    </section>
+    <section class="pm-card card p-3">
+        <h2>Güvenlik</h2>
+        <dl>
+            <dt><a href="{% url 'tehditler_analiz' %}">Tehditler</a></dt>
+            <dd>Bir kaydın ayrıntılarında ilgili cihazı, tespit zamanını, nedeni ve durumunu inceleyebilirsiniz.</dd>
+            <dt><a href="{% url 'device_posturing' %}">Cihaz sorguları</a></dt>
+            <dd>Çevrimiçi cihazlar ile önceki sorguların tarih ve sonuçlarını gösterir.</dd>
+            <dt><a href="{% url 'butunluk_ihlal_analiz' %}">Bütünlük denetimi</a></dt>
+            <dd>Kayıtlı bütünlük durumlarını ve tespit edilen ihlalleri ayrı listelerde gösterir.</dd>
+            <dt><a href="{% url 'suggestions' %}">Öneriler</a></dt>
+            <dd>Cihaz ve olay kayıtlarına dayanarak oluşturulan önerileri listeler.</dd>
+        </dl>
+    </section>
+    <section class="pm-card card p-3">
+        <h2>Kayıtlar</h2>
+        <dl>
+            <dt><a href="{% url 'log_olay_yonetimi' %}">İşlem kayıtları</a></dt>
+            <dd>İşlem türü, kullanıcı veya mesajla arama yapabilirsiniz. Kayıtlar yeniden eskiye doğru sıralanır.</dd>
+            <dt><a href="{% url 'notifications' %}">Bildirimler</a></dt>
+            <dd>Cihaz bağlantıları ve güvenlik olaylarıyla ilgili iletileri gösterir. Yeni iletiler bir rozetle belirtilir.</dd>
+        </dl>
+    </section>
+    <section class="pm-card card p-3">
+        <h2>Ayarlar</h2>
+        <dl>
+            <dt><a href="{% url 'profile_page' %}">Ağ ve RADIUS</a></dt>
+            <dd>Erişim noktası, ağ anahtarı, güvenlik duvarı, CoA bağlantı noktası ve paylaşılan anahtarı yönetebilirsiniz. İstemciler için sunucu CA sertifikası da bu ekrandadır.</dd>
+            <dt><a href="{% url 'lock_screen' %}">AEKS ekran kilidi</a></dt>
+            <dd>AEKS için kilit parolası belirlediyseniz bu ekranı kilitlemek veya açmak için kullanabilirsiniz. Kilit parolası Ağ ve RADIUS ayarlarında yönetilir.</dd>
+        </dl>
+    </section>
+</article>
+{% endblock %}

@@ -1,0 +1,178 @@
+{% extends 'authentication/base.html' %}
+{% load static %}
+
+{% block title %}Tehdit Analizi{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1 class="pm-sr-only">Tehditler</h1>
+    </div>
+    
+    <div class="search-bar my-3">
+        <form action="" method="get" class="d-flex">
+            <input type="text" name="q" class="form-control me-2 rounded-pill" aria-label="Tehdit kayıtlarında ara" placeholder="Tehdit kayıtlarında ara" value="{{ query }}">
+            <button type="submit" class="pm-button btn btn-primary rounded-pill"><svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#search"></use></svg> Ara</button>
+        </form>
+    </div>
+
+    {% if threats %}
+    <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+        {% for threat in threats %}
+        <div class="col">
+            <div class="pm-card card h-100 shadow-sm border-{% if threat.is_resolved %}success{% else %}danger{% endif %}">
+                <div class="card-header bg-{% if threat.is_resolved %}success{% else %}danger{% endif %} text-white">
+                    <h5 class="mb-0">
+                        <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#triangle-alert"></use></svg>
+                        {{ threat.user.hostname|default:"Bilinmiyor" }}
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <p class="card-text text-muted mb-2"><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#calendar-days"></use></svg>{{ threat.detected_at|date:"d.m.Y H:i" }}</p>
+                    <hr>
+                    <ul class="list-unstyled mb-0">
+                        <li class="d-flex align-items-center mb-2"><svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-primary"><use href="/ui/ikonlar.svg#radar"></use></svg> <strong>IP:</strong> {{ threat.user.ip_address|default:"Yok" }}</li>
+                        <li class="d-flex align-items-center mb-2"><svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-secondary"><use href="/ui/ikonlar.svg#wifi"></use></svg> <strong>MAC:</strong> {{ threat.mac_address }}</li>
+                        <li class="d-flex align-items-start mb-2"><svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-danger"><use href="/ui/ikonlar.svg#shield-x"></use></svg> <strong>Neden:</strong> <span class="long-text">{{ threat.threat_reason|default:"Belirtilmemiş"|truncatechars:40 }}</span></li>
+                        <li class="d-flex align-items-center"><svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-{% if threat.is_resolved %}success{% else %}warning{% endif %}"><use href="/ui/ikonlar.svg#circle-check"></use></svg> <strong>Durum:</strong>
+                            <span class="badge ms-2 bg-{% if threat.is_resolved %}success{% else %}warning{% endif %}">
+                                {% if threat.is_resolved %}Çözüldü{% else %}Bekliyor{% endif %}
+                            </span>
+                        </li>
+                    </ul>
+                </div>
+                <div class="card-footer bg-transparent border-top-0 d-grid">
+                    <button type="button" class="pm-button btn btn-info view-threat-btn text-white" 
+                            data-bs-toggle="modal" 
+                            data-bs-target="#threatDetailModal"
+                            data-threat-id="{{ threat.id }}"
+                            data-hostname="{{ threat.user.hostname|default:'Bilinmiyor' }}"
+                            data-ip="{{ threat.user.ip_address|default:'Bilinmiyor' }}"
+                            data-mac="{{ threat.mac_address }}"
+                            data-reason="{{ threat.threat_reason|default:'Belirtilmemiş' }}"
+                            data-detected-at="{{ threat.detected_at|date:'d.m.Y H:i' }}"
+                            data-is-resolved="{{ threat.is_resolved|yesno:'true,false' }}"
+                            >
+                        <svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#eye"></use></svg> Ayrıntıları Görüntüle
+                    </button>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="alert alert-success d-flex align-items-center" role="alert">
+        <svg aria-hidden="true" focusable="false" class="pm-icon me-2 fs-5"><use href="/ui/ikonlar.svg#circle-check"></use></svg>
+        <div>
+            Tehdit kaydı olan cihaz yok.
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<div class="modal fade" id="threatDetailModal" tabindex="-1" aria-labelledby="threatDetailModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-light">
+                <h5 class="modal-title" id="threatDetailModalLabel"><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#info"></use></svg>Tehdit Detayları</h5>
+                <button type="button" class="pm-close btn-close" data-bs-dismiss="modal" aria-label="Kapat"><svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#x"></use></svg></button>
+            </div>
+            <div class="modal-body">
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item d-flex justify-content-between align-items-center"><strong>Tehdit Kimliği:</strong> <span class="text-muted" id="modal-threat-id"></span></li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center"><strong>Cihaz MAC Adresi:</strong> <span class="text-muted" id="modal-mac-address"></span></li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center"><strong>Cihaz IP Adresi:</strong> <span class="text-muted" id="modal-ip-address"></span></li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center"><strong>Cihaz adı:</strong> <span class="text-muted" id="modal-hostname"></span></li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center"><strong>Tehdit Sebebi:</strong> <span class="text-danger fw-bold" id="modal-threat-reason"></span></li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center"><strong>Tehdit Algılanma Zamanı:</strong> <span class="text-muted" id="modal-detected-at"></span></li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center"><strong>Durum:</strong> <span id="modal-is-resolved" class="badge"></span></li>
+                </ul>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="pm-button btn btn-warning" id="archiveThreatBtn" style="display:none;"><svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#archive"></use></svg> Arşivle</button>
+                <button type="button" class="pm-button btn btn-success" id="resolveThreatBtn" style="display:none;"><svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#check"></use></svg> Çözüldü</button>
+                <button type="button" class="pm-button btn btn-secondary" data-bs-dismiss="modal"><svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#x"></use></svg> Kapat</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>document.addEventListener("DOMContentLoaded", (function() {
+    const modal = document.getElementById("threatDetailModal");
+    const resolveBtn = document.getElementById("resolveThreatBtn");
+    const archiveBtn = document.getElementById("archiveThreatBtn");
+    let currentThreatId = null;
+    modal.addEventListener("show.bs.modal", (function(event) {
+        const button = event.relatedTarget;
+        currentThreatId = button.getAttribute("data-threat-id");
+        const hostname = button.getAttribute("data-hostname");
+        const ip = button.getAttribute("data-ip");
+        const mac = button.getAttribute("data-mac");
+        const reason = button.getAttribute("data-reason");
+        const detectedAt = button.getAttribute("data-detected-at");
+        const isResolved = button.getAttribute("data-is-resolved") === "true";
+        document.getElementById("modal-threat-id").textContent = currentThreatId;
+        document.getElementById("modal-hostname").textContent = hostname;
+        document.getElementById("modal-ip-address").textContent = ip;
+        document.getElementById("modal-mac-address").textContent = mac;
+        document.getElementById("modal-threat-reason").textContent = reason;
+        document.getElementById("modal-detected-at").textContent = detectedAt;
+        const resolvedBadge = document.getElementById("modal-is-resolved");
+        if (isResolved) {
+            resolvedBadge.textContent = "Çözüldü";
+            resolvedBadge.className = "badge bg-success";
+            resolveBtn.style.display = "none";
+            archiveBtn.style.display = "inline-block";
+        } else {
+            resolvedBadge.textContent = "Bekliyor";
+            resolvedBadge.className = "badge bg-danger";
+            resolveBtn.style.display = "inline-block";
+            archiveBtn.style.display = "none";
+        }
+    }));
+    resolveBtn.addEventListener("click", (function() {
+        if (!currentThreatId) return;
+        if (confirm("Bu tehdidi çözüldü olarak işaretlemek istediğinizden emin misiniz?")) {
+            fetch(`/api/resolve-threat/${currentThreatId}/`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": "{{ csrf_token }}"
+                }
+            }).then((response => response.json())).then((data => {
+                if (data.status === "success") {
+                    alert(data.message);
+                    window.location.reload();
+                } else {
+                    alert("Hata: " + data.message);
+                }
+            })).catch((error => {
+                console.error("Hata:", error);
+                alert("Bir hata oluştu.");
+            }));
+        }
+    }));
+    archiveBtn.addEventListener("click", (function() {
+        if (!currentThreatId) return;
+        if (confirm("Bu tehdit kaydını arşivlemek istediğinizden emin misiniz?")) {
+            fetch(`/api/archive-threat/${currentThreatId}/`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": "{{ csrf_token }}"
+                }
+            }).then((response => response.json())).then((data => {
+                if (data.status === "success") {
+                    alert(data.message);
+                    window.location.reload();
+                } else {
+                    alert("Hata: " + data.message);
+                }
+            })).catch((error => {
+                console.error("Hata:", error);
+                alert("Bir hata oluştu.");
+            }));
+        }
+    }));
+}));</script>
+{% endblock %}

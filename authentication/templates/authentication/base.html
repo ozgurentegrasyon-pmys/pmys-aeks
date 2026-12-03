@@ -1,0 +1,22 @@
+{% load static %}
+<!DOCTYPE html>
+<html data-pm-module="aeks" lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}AEKS kontrol paneli{% endblock title %}</title>
+    <script src="{% static 'pmys-embed.js' %}"></script>
+    <link rel="icon" type="image/svg+xml" href="{% static 'authentication/icons/shield-lock-fill-blue.svg' %}">
+    <link rel="stylesheet" href="{% static 'authentication/vendor/bootstrap/css/bootstrap.min.css' %}">
+    {% block extra_head %}{% endblock %}
+    <link rel="stylesheet" href="{% static 'pmys-embed.css' %}">
+    <link rel="stylesheet" href="/ui/moduller.css">
+</head>
+<body class="pm-embed">
+    <div class="content" id="content">
+        {% block content %}{% endblock %}
+    </div>
+    <script src="{% static 'authentication/vendor/bootstrap/js/bootstrap.bundle.min.js' %}"></script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

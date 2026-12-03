@@ -1,0 +1,1 @@
+ROLE_GROUPS = {1: "MGMT", 2: "PERSONEL", 3: "MISAFIR", 4: "IOT", 5: "KARAN"}

@@ -1,0 +1,109 @@
+{% extends 'authentication/base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="container ">
+    <div class="row justify-content-center">
+        <div class="col-12 col-lg-8">
+            <h1 class="pm-sr-only">Bildirimler</h1>
+
+            <div class="list-group list-group-flush">
+                {% if notifications %}
+                    {% for notification in notifications %}
+                        <div class="pm-card card mb-3 border-0 rounded-3 shadow-sm notification-card {% if not notification.is_read %}notification-unread{% endif %}" data-id="{{ notification.id }}">
+                            <div class="card-body d-flex align-items-start p-4 
+                                {% if notification.type == 'threat_detected' %}bg-danger-subtle
+                                {% elif notification.type == 'new_device' %}bg-info-subtle
+                                {% elif notification.type == 'device_approved' %}bg-success-subtle
+                                {% elif notification.type == 'device_denied' %}bg-warning-subtle
+                                {% elif notification.type == 'new_suggestion' %}bg-primary-subtle
+                                {% else %}bg-secondary-subtle{% endif %}">
+                                
+                                <div class="flex-shrink-0 me-3">
+                                    <span class="fs-3 
+                                    {% if notification.type == 'threat_detected' %}text-danger
+                                    {% elif notification.type == 'new_device' %}text-info
+                                    {% elif notification.type == 'device_approved' %}text-success
+                                    {% elif notification.type == 'device_denied' %}text-warning
+                                    {% elif notification.type == 'new_suggestion' %}text-primary
+                                    {% else %}text-secondary{% endif %}">
+                                    <svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#{% if notification.type == 'threat_detected' %}shield-alert{% elif notification.type == 'new_device' %}hard-drive{% elif notification.type == 'device_approved' %}circle-check{% elif notification.type == 'device_denied' %}circle-x{% elif notification.type == 'new_suggestion' %}lightbulb{% else %}info{% endif %}"></use></svg></span>
+                                </div>
+                                <div class="flex-grow-1">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <h5 class="card-title fw-bold mb-0 text-dark">
+                                            {{ notification.get_type_display }}
+                                            {% if not notification.is_read %}
+                                                <span class="badge bg-danger ms-2 fw-normal">Yeni</span>
+                                            {% endif %}
+                                        </h5>
+                                        <small class="text-muted text-end">
+                                            <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#clock"></use></svg> {{ notification.created_at|date:"d.m.Y H:i" }}
+                                        </small>
+                                    </div>
+                                    <p class="card-text text-black-75 mb-0">{{ notification.message }}</p>
+                                </div>
+                            </div>
+                        </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="pm-card card text-center py-5 rounded-3 shadow-sm border-0 bg-light-subtle">
+                        <div class="card-body">
+                            <svg aria-hidden="true" focusable="false" class="pm-icon d-block display-3 text-muted mb-3"><use href="/ui/ikonlar.svg#bell-off"></use></svg>
+                            <h4 class="card-title text-muted mb-2">Henüz bildirim yok.</h4>
+                            <p class="card-text text-secondary">Güncellemeler ve uyarılar burada görünür.</p>
+                        </div>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .notification-card {
+        transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+    }
+    .notification-card:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15) !important;
+    }
+    .notification-unread {
+        border-left: 5px solid var(--bs-danger);
+    }
+    .text-black-75 {
+        color: rgba(0,0,0,0.75) !important;
+    }
+</style>
+
+<script>document.addEventListener("DOMContentLoaded", (function() {
+    const unreadNotifications = document.querySelectorAll(".notification-unread");
+    const notificationIds = Array.from(unreadNotifications).map((card => card.dataset.id));
+    if (notificationIds.length > 0) {
+        setTimeout((() => {
+            fetch("/notifications/mark_as_read/", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": "{{ csrf_token }}"
+                },
+                body: JSON.stringify({
+                    notification_ids: notificationIds
+                })
+            }).then((response => response.json())).then((data => {
+                if (data.success) {
+                    unreadNotifications.forEach((card => {
+                        const badge = card.querySelector(".badge.bg-danger");
+                        if (badge) {
+                            badge.remove();
+                        }
+                        card.classList.remove("notification-unread");
+                    }));
+                } else {
+                    console.error("Failed to mark notifications as read:", data.message);
+                }
+            })).catch((error => console.error("Error:", error)));
+        }), 5e3);
+    }
+}));</script>
+{% endblock %}

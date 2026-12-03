@@ -1,0 +1,536 @@
+{% extends 'authentication/base.html' %}
+{% load static %}
+
+{% block title %}Cihaz Yönetimi | AEKS{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
+        <h1 class="pm-page-title">Kayıtlı cihazlar</h1>
+        <div class="d-flex flex-column flex-md-row align-items-md-center w-100 w-md-auto">
+            <a href="{% url 'device_create' %}" class="pm-button btn btn-success me-md-3 mb-2 mb-md-0 w-100 w-md-auto shadow-sm">
+                <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#circle-plus"></use></svg> Cihaz ekle
+            </a>
+            <form class="d-inline-flex w-100 w-md-auto" method="GET" action="{% url 'device_list' %}">
+                <div class="input-group">
+                    <input type="text" name="q" class="form-control" aria-label="Cihaz ara" placeholder="Cihaz adı, IP, MAC veya kimlik ara" value="{{ query|default_if_none:'' }}">
+                    <button class="pm-button btn btn-outline-secondary" type="submit" title="Cihazları Ara">
+                        <svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#search"></use></svg>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    {% if messages %}
+        <div class="message-container">
+            {% for message in messages %}
+                <div class="alert alert-{{ message.tags }} alert-dismissible fade show custom-alert" role="alert">
+                    {{ message }}
+                    <button type="button" class="pm-close btn-close" data-bs-dismiss="alert" aria-label="Kapat"><svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#x"></use></svg></button>
+                </div>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3 aeks-device-grid">
+        {% for device in devices %}
+        <div class="col">
+            <div class="pm-card card device-card h-100 shadow-sm border-0"> 
+                <div class="card-body d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-start mb-2">
+                        <h5 class="card-title text-dark mb-0 flex-grow-1">
+                            <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-primary"><use href="/ui/ikonlar.svg#laptop"></use></svg>
+                            <strong>{{ device.hostname|default:"Bilinmiyor" }}</strong>
+                        </h5>
+                        <span class="badge rounded-pill bg-{% if device.is_online %}success{% else %}danger{% endif %} py-2 px-3 ms-2">
+                            <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#circle"></use></svg> {% if device.is_online %}Çevrimiçi{% else %}Çevrimdışı{% endif %}
+                        </span>
+                    </div>
+                    <p class="card-text text-muted small mb-1">
+                        <strong>ID:</strong> {{ device.id }} | <strong>IP:</strong> {{ device.ip_address|default:"-" }}
+                    </p>
+                    <p class="card-text text-muted small mb-3">
+                        <strong>MAC:</strong> {{ device.mac_address|default:"-" }}
+                    </p>
+                    
+                    <div class="d-flex justify-content-between align-items-center mt-auto pt-2 border-top"> 
+                        <div class="d-flex flex-wrap align-items-center">
+                            <span class="badge bg-{% if device.has_connected_before %}info{% else %}secondary{% endif %} me-2 py-2 px-3 mb-1">
+                                <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#history"></use></svg> {% if device.has_connected_before %}Bağlandı{% else %}Yeni{% endif %}
+                            </span>
+                            <span class="badge bg-{% if device.guvenlik_durumu_puani >= 4.0 %}success{% elif device.guvenlik_durumu_puani >= 2.0 %}warning{% else %}danger{% endif %} py-2 px-3 mb-1">
+                                <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#shield"></use></svg> Puan: {{ device.guvenlik_durumu_puani|floatformat:1 }}
+                            </span>
+                        </div>
+                        <button type="button" class="pm-button btn btn-sm btn-outline-primary ms-auto" data-bs-toggle="modal" data-bs-target="#deviceDetailsModal{{ device.id }}" title="Tüm cihaz detaylarını görüntüle">
+                            <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#eye"></use></svg> Ayrıntılar
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% empty %}
+        <div class="col-12">
+            <div class="alert alert-info text-center shadow-sm" role="alert">
+                <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#info"></use></svg> {% if query %}Aramanızla eşleşen kayıtlı cihaz yok.{% else %}Henüz kayıtlı cihaz yok.{% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div> 
+</div>
+
+{% for device in devices %}
+<div class="modal fade" id="deviceDetailsModal{{ device.id }}" tabindex="-1" aria-labelledby="deviceDetailsModalLabel{{ device.id }}" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header bg-gradient-primary text-white p-4">
+                <h2 id="deviceDetailsModalLabel{{ device.id }}" class="modal-title">{{ device.hostname|default:"Cihaz ayrıntıları" }}</h2> 
+                <button type="button" class="pm-close btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Kapat"><svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#x"></use></svg></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="row g-4"> 
+                    <div class="col-md-6">
+                        <h6 class="text-primary border-bottom pb-2 mb-3"><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#info"></use></svg>Genel Bilgiler</h6>
+                        <dl class="row mb-0">
+                            <dt class="col-sm-4 text-secondary">Cihaz adı:</dt>
+                            <dd class="col-sm-8 text-dark">{{ device.hostname|default:"Bilgi Yok" }}</dd>
+
+                            <dt class="col-sm-4 text-secondary">IP Adresi:</dt>
+                            <dd class="col-sm-8 text-dark">{{ device.ip_address|default:"Bilgi Yok" }}</dd>
+
+                            <dt class="col-sm-4 text-secondary">MAC Adresi:</dt>
+                            <dd class="col-sm-8 text-dark">{{ device.mac_address|default:"Bilgi Yok" }}</dd>
+
+                            <dt class="col-sm-4 text-secondary">Rol/Grup:</dt>
+                            <dd class="col-sm-8 text-dark">{{ device.get_role_display }}</dd>
+                        </dl>
+                    </div>
+                    <div class="col-md-6">
+                        <h6 class="text-primary border-bottom pb-2 mb-3"><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#clock"></use></svg> Zaman ve Durum Bilgileri</h6>
+                        <dl class="row mb-0">
+                            <dt class="col-sm-4 text-secondary">Kayıt Tarihi:</dt>
+                            <dd class="col-sm-8 text-dark">{{ device.registered_at|date:"d.m.Y H:i:s" }}</dd>
+
+                            <dt class="col-sm-4 text-secondary">Son Görülme:</dt>
+                            <dd class="col-sm-8 text-dark">{{ device.last_seen|default:"Hiç Görülmedi"|date:"d.m.Y H:i:s" }}</dd>
+
+                            <dt class="col-sm-4 text-secondary">Bağlantı Durumu:</dt>
+                            <dd class="col-sm-8">
+                                <span class="badge bg-{% if device.is_online %}success{% else %}danger{% endif %}">
+                                    {% if device.is_online %}<svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#wifi"></use></svg> Çevrimiçi{% else %}<svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#circle-x"></use></svg> Çevrimdışı{% endif %}
+                                </span>
+                            </dd>
+
+                            <dt class="col-sm-4 text-secondary">Cihaz Durumu:</dt>
+                            <dd class="col-sm-8">
+                                <span class="badge bg-{% if device.status == 'active' %}success{% elif device.status == 'threat_detected' %}danger{% elif device.status == 'integrity_compromised' %}warning{% else %}info{% endif %}">
+                                    {{ device.get_status_display }}
+                                </span>
+                                {% if device.threat_reason %}
+                                    <small class="d-block text-danger mt-1 fst-italic">{{ device.threat_reason }}</small>
+                                {% endif %}
+                            </dd>
+                        </dl>
+                    </div>
+                </div>
+
+                <hr class="my-4">
+
+                <div class="row g-4">
+                    <div class="col-md-6">
+                        <h6 class="text-primary border-bottom pb-2 mb-3"><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#fingerprint"></use></svg>Donanım Kimlikleri</h6>
+                        <dl class="row mb-0">
+                            <dt class="col-sm-4 text-secondary">BIOS UUID:</dt>
+                            <dd class="col-sm-8 text-dark">{{ device.bios_uuid|default:"Bilgi Yok" }}</dd>
+
+                            <dt class="col-sm-4 text-secondary">Anakart Seri No:</dt>
+                            <dd class="col-sm-8 text-dark">{{ device.baseboard_serial|default:"Bilgi Yok" }}</dd>
+
+                            <dt class="col-sm-4 text-secondary">Disk Seri No:</dt>
+                            <dd class="col-sm-8 text-dark">{{ device.disk_serial|default:"Bilgi Yok" }}</dd>
+
+                            <dt class="col-sm-4 text-secondary">CPU Modeli:</dt>
+                            <dd class="col-sm-8 text-dark">{{ device.cpu_model|default:"Bilgi Yok" }}</dd>
+
+
+                            <dt class="col-sm-4 text-secondary">Benzersiz Kimlik:</dt>
+                            <dd class="col-sm-8">
+                                {% if device.device_unique_id %}
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" aria-label="Cihaz kimliği" class="form-control form-control-sm" id="modalDuId_{{ device.id }}" value="{{ device.device_unique_id|default_if_none:'' }}" readonly style="background-color: #f8f9fa;">
+                                        <button class="pm-button btn btn-outline-secondary view-duid-btn" type="button" data-input-id="modalDuId_{{ device.id }}" title="Tamamını Görüntüle / Kopyala">
+                                            <svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#copy"></use></svg>
+                                        </button>
+                                    </div>
+                                {% else %}
+                                    <span class="text-muted">Bilgi yok</span>
+                                {% endif %}
+                            </dd>
+                        </dl>
+                    </div>
+                    <div class="col-md-6">
+                        <h6 class="text-primary border-bottom pb-2 mb-3"><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#lock-keyhole"></use></svg> Güvenlik Bilgileri</h6>
+                        <dl class="row mb-0">
+                            <dt class="col-sm-4 text-secondary">TPM anahtarı:</dt>
+                            <dd class="col-sm-8">
+                                {% if device.tpm_ek_key %}
+                                    <span class="badge bg-success"><svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#circle-check"></use></svg> Var</span>
+                                {% else %}
+                                    <span class="badge bg-secondary"><svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#circle-x"></use></svg> Yok</span>
+                                {% endif %}
+                            </dd>
+                            
+                            <dt class="col-sm-4 text-secondary">Benzersiz Kimlik Sertifikası:</dt>
+                            <dd class="col-sm-8">
+                                {% if device.device_unique_id_509X_gercerligi is True %}
+                                    <span class="badge bg-success"><svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#circle-check"></use></svg> Geçerli</span>
+                                {% elif device.device_unique_id_509X_gercerligi is False %}
+                                    <span class="badge bg-danger"><svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#circle-x"></use></svg> Geçersiz</span>
+                                {% else %}
+                                    <span class="badge bg-secondary">Kontrol Edilmedi</span>
+                                {% endif %}
+                            </dd>
+                            
+                            <dt class="col-sm-4 text-secondary d-flex align-items-center">
+                                Güvenlik Puanı:
+                                <button type="button" class="pm-button btn btn-sm btn-link text-info p-0 ms-2" data-bs-toggle="modal" data-bs-target="#securityScoreModal" title="Güvenlik puanı hakkında bilgi">
+                                    <svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#info"></use></svg>
+                                </button>
+                            </dt>
+                            <dd class="col-sm-8">
+                                <span class="badge bg-{% if device.guvenlik_durumu_puani >= 4.0 %}success{% elif device.guvenlik_durumu_puani >= 2.0 %}warning{% else %}danger{% endif %} py-1 px-2">
+                                    {{ device.guvenlik_durumu_puani|floatformat:1 }} / 5.0
+                                </span>
+                            </dd>
+                        </dl>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer d-flex justify-content-between align-items-center p-3 border-top">
+                <button type="button" class="pm-button btn btn-outline-secondary" data-bs-dismiss="modal">
+                    <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#circle-x"></use></svg> Kapat
+                </button>
+
+                <div>
+                    <a href="{% url 'device_edit' device.id %}" class="pm-button btn btn-warning me-2">
+                        <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#pencil"></use></svg> Düzenle
+                    </a>
+                    <form action="{% url 'device_delete' device.id %}" method="post" class="d-inline-block" onsubmit="return confirm('Bu cihazı sistemden kalıcı olarak silmek istediğinizden emin misiniz? Bu işlem geri alınamaz.');">
+                        {% csrf_token %}
+                        <button type="submit" class="pm-button btn btn-danger">
+                            <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#trash-2"></use></svg> Sil
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endfor %}
+
+{% endblock %}
+
+{% block extra_head %}
+    <style>
+        :root {
+            --primary-color: var(--pm-accent); 
+            --success-color: var(--pm-success);
+            --danger-color: var(--pm-danger); 
+            --warning-color: var(--pm-warning); 
+            --info-color: var(--pm-info); 
+            --secondary-color: var(--pm-muted); 
+            --bg-light: var(--pm-soft);
+            --text-dark: var(--pm-ink);
+            --text-muted: var(--pm-muted);
+        }
+
+        body {
+            background-color: var(--bg-light);
+        }
+
+        .container-fluid {
+            padding-left: calc(var(--sidebar-width) + 15px); 
+            padding-right: 15px;
+            transition: padding-left 0.3s ease;
+        }
+
+        .content.collapsed .container-fluid {
+            padding-left: calc(var(--sidebar-collapsed-width) + 15px);
+        }
+
+        h4.text-primary {
+            color: var(--primary-color) !important;
+        }
+
+        .btn-success {
+            background-color: var(--success-color);
+            border-color: var(--success-color);
+        }
+
+        .btn-outline-secondary {
+            color: var(--secondary-color);
+            border-color: var(--secondary-color);
+        }
+        .btn-outline-secondary:hover {
+            background-color: var(--secondary-color);
+            color: white;
+        }
+
+        .device-card {
+            border-radius: 0.75rem; 
+            transition: all 0.3s ease;
+            box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.05) !important; 
+            cursor: pointer; 
+        }
+        .device-card:hover {
+            transform: translateY(-5px); 
+            box-shadow: 0 1rem 2rem rgba(0, 0, 0, 0.1) !important; 
+        }
+        .device-card .card-title {
+            color: var(--text-dark);
+            font-size: 1.15rem;
+        }
+        .device-card .card-text.small {
+            font-size: 0.875rem;
+        }
+
+        .badge {
+            font-size: 0.8em;
+            padding: 0.4em 0.7em;
+            font-weight: 600;
+            text-transform: uppercase; 
+        }
+        .badge.bg-success { background-color: var(--success-color) !important; }
+        .badge.bg-danger { background-color: var(--danger-color) !important; }
+        .badge.bg-warning { background-color: var(--warning-color) !important; }
+        .badge.bg-info { background-color: var(--info-color) !important; }
+        .badge.bg-secondary { background-color: var(--secondary-color) !important; }
+
+        .modal-header {
+            border-bottom: none; 
+            border-top-left-radius: 0.75rem;
+            border-top-right-radius: 0.75rem;
+        }
+        .modal-header.bg-gradient-primary {
+            background: linear-gradient(45deg, #007bff, #0056b3); 
+        }
+        .modal-title {
+            font-weight: 600;
+        }
+        .modal-body dl dt {
+            font-weight: 600;
+            color: var(--text-muted); 
+        }
+        .modal-body dl dd {
+            color: var(--text-dark); 
+            font-weight: 500;
+        }
+        .modal-body h6.text-primary {
+            color: var(--primary-color) !important;
+            border-bottom-color: var(--primary-color) !important;
+        }
+        .modal-footer {
+            border-top: none; 
+            border-bottom-left-radius: 0.75rem;
+            border-bottom-right-radius: 0.75rem;
+        }
+
+        .view-duid-btn {
+            border-top-left-radius: 0 !important;
+            border-bottom-left-radius: 0 !important;
+        }
+
+        .message-container {
+            position: fixed;
+            top: 70px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 90%;
+            max-width: 650px; 
+            z-index: 1060;
+            display: flex;
+            flex-direction: column;
+            gap: 12px; 
+            padding: 10px; 
+        }
+
+        .custom-alert {
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1); 
+            border-radius: 0.75rem; 
+            animation: fadeIn 0.6s ease-out; 
+            padding: 1.25rem 1.5rem; 
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .custom-alert .btn-close {
+            font-size: 0.9rem;
+            padding: 0.5rem;
+            margin-left: 1rem;
+        }
+        .alert-success {
+            background-color: #d4edda;
+            border-color: #c3e6cb;
+            color: #155724;
+        }
+        .alert-info {
+            background-color: #d1ecf1;
+            border-color: #bee5eb;
+            color: #0c5460;
+        }
+        .alert-warning {
+            background-color: #fff3cd;
+            border-color: #ffeeba;
+            color: #856404;
+        }
+        .alert-danger {
+            background-color: #f8d7da;
+            border-color: #f5c6cb;
+            color: #721c24;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-30px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes fadeOut {
+            from { opacity: 1; transform: translateY(0); }
+            to { opacity: 0; transform: translateY(-30px); }
+        }
+        .fade-out-animation {
+            animation: fadeOut 0.6s ease-in forwards;
+        }
+
+        @media (max-width: 767.98px) {
+            .container-fluid {
+                padding-left: 15px !important;
+                padding-right: 15px !important;
+            }
+            .d-flex.flex-column.flex-md-row {
+                flex-direction: column !important;
+                align-items: stretch !important;
+            }
+            .w-100.w-md-auto {
+                width: 100% !important;
+                margin-right: 0 !important;
+                margin-bottom: 10px;
+            }
+            .btn-success, .input-group {
+                width: 100%;
+            }
+            .device-card .card-body {
+                padding: 1rem;
+            }
+            .device-card .d-flex.justify-content-between.align-items-center {
+                flex-direction: column;
+                align-items: flex-start !important;
+            }
+            .device-card .d-flex.flex-wrap {
+                margin-top: 10px;
+            }
+            .device-card .badge {
+                margin-right: 5px !important;
+                margin-bottom: 5px !important;
+            }
+            .modal-dialog {
+                margin: 0.5rem;
+                max-width: none;
+            }
+            .modal-footer {
+                flex-direction: column-reverse;
+            }
+            .modal-footer div {
+                display: flex;
+                flex-direction: column;
+                width: 100%;
+            }
+            .modal-footer .btn {
+                margin-bottom: 10px !important;
+                width: 100%;
+            }
+            .modal-footer .btn:last-child {
+                margin-bottom: 0 !important;
+            }
+            .modal-footer .me-2 {
+                margin-right: 0 !important;
+            }
+        }
+    </style>
+{% endblock %}
+
+{% block extra_js %}
+<script>document.addEventListener("DOMContentLoaded", (function() {
+    const messageContainer = document.querySelector(".message-container");
+    if (messageContainer) {
+        const alerts = messageContainer.querySelectorAll(".alert");
+        alerts.forEach((alertElement => {
+            setTimeout((() => {
+                alertElement.classList.add("fade-out-animation");
+                alertElement.addEventListener("animationend", (() => {
+                    alertElement.remove();
+                    if (messageContainer.children.length === 0) {
+                        messageContainer.remove();
+                    }
+                }), {
+                    once: true
+                });
+            }), 7e3);
+        }));
+    }
+    document.querySelectorAll(".view-duid-btn").forEach((button => {
+        button.addEventListener("click", (function() {
+            const inputId = this.dataset.inputId;
+            const duIdInput = document.getElementById(inputId);
+            if (duIdInput && duIdInput.value) {
+                navigator.clipboard.writeText(duIdInput.value).then((() => {
+                    alert("Cihaz Benzersiz ID (DU_ID) panoya kopyalandı:\n\n" + duIdInput.value);
+                })).catch((err => {
+                    alert("Kopyalama başarısız oldu. Lütfen manuel olarak kopyalayın:\n\n" + duIdInput.value);
+                    console.error("Kopyalama hatası:", err);
+                }));
+            } else {
+                alert("Görüntülenecek veya kopyalanacak bir DU_ID bulunmuyor.");
+            }
+        }));
+    }));
+}));</script>
+
+<div class="modal fade" id="securityScoreModal" tabindex="-1" aria-labelledby="securityScoreModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title" id="securityScoreModalLabel">Güvenlik Puanı Hesaplaması</h5>
+                <button type="button" class="pm-close btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Kapat"><svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#x"></use></svg></button>
+            </div>
+            <div class="modal-body">
+                <p>Cihazın güvenlik puanı, aşağıdaki kriterlere göre 5 üzerinden hesaplanmaktadır:</p>
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        TPM Ek Key (Anahtar) mevcut.
+                        <span class="badge bg-success">+1.0 Puan</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        İstemci Benzersiz Kimliği (DU_ID) mevcut.
+                        <span class="badge bg-success">+2.0 Puan</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        Benzersiz Kimlik Sertifikası (X.509) geçerli.
+                        <span class="badge bg-success">+0.5 Puan</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        İstemci Sistem'de kayıtlı ise.
+                        <span class="badge bg-success">+1.5 Puan</span>
+                    </li>
+                </ul>
+                <small class="text-muted d-block mt-3">Toplam puan, mevcut kriterlerin puanlarının toplanmasıyla elde edilir.</small>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="pm-button btn btn-secondary" data-bs-dismiss="modal">Kapat</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+{% endblock %}

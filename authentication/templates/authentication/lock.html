@@ -1,0 +1,166 @@
+{% load static %}
+<!DOCTYPE html>
+<html data-pm-module="aeks" lang="tr">
+<head>
+<script src="{% static 'pmys-embed.js' %}"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Kilit Ekranı</title>
+    <link href="{% static 'authentication/vendor/bootstrap/css/bootstrap.min.css' %}" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'pmys-embed.css' %}">
+    <link rel="stylesheet" href="/ui/moduller.css">
+</head>
+<body class="pm-embed pm-lock-page">
+<div class="pm-card lock-box">
+    <h1 class="pm-page-title"><svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#lock-keyhole"></use></svg> Ekran kilidi</h1>
+
+    <p id="lockStatusText"></p>
+
+    <input type="password" id="lockPassword" aria-label="Kilit parolası" class="form-control mt-3" placeholder="Şifreyi girin">
+    <button class="pm-button btn btn-primary w-100 mt-3" id="startLockBtn">Kilit Başlat</button>
+    <button class="pm-button btn btn-primary w-100 mt-3" id="unlockBtn" style="display:none;">Kilidi Aç</button>
+
+    <div id="lockMessage" class="mt-3"></div>
+    <div id="timer" style="display:none;">00:00</div>
+</div>
+
+<script>
+    let timerInterval;
+    let seconds = {{ elapsed_seconds }};
+
+    function blockBackAndReload() {
+
+        history.pushState(null, null, location.href);
+        window.onpopstate = function () {
+            history.go(1);
+        };
+
+        window.onbeforeunload = function() {
+            return "Sayfadan ayrılmak istediğinizden emin misiniz?";
+        };
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+
+        fetch("{% url 'get_admin_info' %}")
+            .then(res => res.json())
+            .then(data => {
+                if (!data.has_password) {
+                    document.getElementById("lockMessage").innerHTML = "<div class='alert alert-warning'>Önce kendinize bir şifre ayarlamanız gerekiyor. Ayarlar ve profil sayfasından yapabilirsiniz.</div>";
+                    document.getElementById("lockPassword").style.display = "none";
+                    document.getElementById("startLockBtn").style.display = "none";
+                    document.getElementById("unlockBtn").style.display = "none";
+                    document.getElementById("timer").style.display = "none";
+                    document.getElementById("lockStatusText").innerText = "";
+                } else {
+                    fetch("{% url 'screen_lock_status' %}")
+                        .then(res => res.json())
+                        .then(data => {
+                            if (data.is_locked) {
+                                setupUnlockMode();
+                                blockBackAndReload();
+                                startTimer();
+                            } else {
+                                setupLockMode();
+                            }
+                        })
+                        .catch(err => {
+                            console.error("Kilit durumu alınamadı:", err);
+                            setupLockMode();
+                        });
+                }
+            })
+            .catch(err => console.error("Admin bilgisi alınamadı:", err));
+    });
+
+    document.getElementById("startLockBtn").addEventListener("click", function() {
+        const password = document.getElementById("lockPassword").value;
+        fetch("{% url 'start_lock' %}", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": document.cookie.split("csrftoken=")[1]
+            },
+            body: JSON.stringify({ password: password }),
+            credentials: "include"
+        })
+        .then(res => res.json())
+        .then(data => {
+            if(data.status === "success"){
+                document.getElementById("lockMessage").innerHTML = "<div class='alert alert-success'>Kilit aktif!</div>";
+                setupUnlockMode();
+                blockBackAndReload();
+            } else {
+                document.getElementById("lockMessage").innerHTML = "<div class='alert alert-danger'>" + data.message + "</div>";
+            }
+        })
+        .catch(err => console.error(err));
+    });
+
+    document.getElementById("unlockBtn").addEventListener("click", function() {
+        const password = document.getElementById("lockPassword").value;
+        fetch("{% url 'unlock_screen' %}", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": document.cookie.split("csrftoken=")[1]
+            },
+            body: JSON.stringify({ password: password }),
+            credentials: "include"
+        })
+        .then(res => res.json())
+        .then(data => {
+            if(data.status === "success"){
+                document.getElementById("lockMessage").innerHTML = "<div class='alert alert-success'>Kilit kaldırıldı. Yönlendiriliyorsunuz...</div>";
+                if (data.redirect_url) {
+
+                    window.onbeforeunload = null;
+                    window.onpopstate = null;
+                    window.location.href = data.redirect_url;
+                }
+            } else {
+                document.getElementById("lockMessage").innerHTML = "<div class='alert alert-danger'>" + data.message + "</div>";
+            }
+        })
+        .catch(err => console.error(err));
+    });
+
+    function setupLockMode() {
+        document.getElementById("lockStatusText").innerText = "Ekranı kapatmak için şifreyi giriniz.";
+        document.getElementById("startLockBtn").style.display = "block";
+        document.getElementById("unlockBtn").style.display = "none";
+        document.getElementById("lockPassword").style.display = "block";
+        document.getElementById("timer").style.display = "none";
+        clearInterval(timerInterval);
+    }
+
+    function setupUnlockMode() {
+        document.getElementById("lockStatusText").innerText = "Kilidi açmak için şifreyi giriniz.";
+        document.getElementById("startLockBtn").style.display = "none";
+        document.getElementById("unlockBtn").style.display = "block";
+        document.getElementById("lockPassword").style.display = "block";
+        document.getElementById("lockPassword").value = "";
+    }
+
+    function startTimer() {
+        document.getElementById("timer").style.display = "block";
+        timerInterval = setInterval(() => {
+            seconds++;
+            
+            const days = Math.floor(seconds / 86400);
+            const hours = Math.floor((seconds % 86400) / 3600);
+            const minutes = Math.floor((seconds % 3600) / 60);
+            const secs = seconds % 60;
+
+            const dayStr = String(days).padStart(2, "0");
+            const hourStr = String(hours).padStart(2, "0");
+            const minStr = String(minutes).padStart(2, "0");
+            const secStr = String(secs).padStart(2, "0");
+
+            document.getElementById("timer").innerText = `${dayStr}:${hourStr}:${minStr}:${secStr}`;
+            
+        }, 1000);
+    }
+</script>
+</body>
+</html>

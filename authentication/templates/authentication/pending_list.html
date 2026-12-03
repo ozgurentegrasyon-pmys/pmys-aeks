@@ -1,0 +1,441 @@
+{% extends 'authentication/base.html' %}
+{% load static %}
+
+{% block title %}Bekleyen Cihazlar | AEKS{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <h1 class="pm-sr-only">Onay bekleyen cihazlar</h1>
+    <div class="pm-card card shadow-sm">
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table pm-device-table table-hover align-middle">
+                    <thead class="table-dark">
+                        <tr>
+                            <th>Cihaz adı</th>
+                            <th>IP Adresi</th>
+                            <th>Benzersiz ID</th>
+                            <th>İstek Zamanı</th>
+                            <th>Durum</th>
+                            <th>Güvenlik Durumu</th>
+                            <th>Detaylar</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for device in pending_devices %}
+                        <tr>
+                            <td>{{ device.hostname|default:"Bilinmiyor" }}</td>
+                            <td>{{ device.ip_address|default:"Bilinmiyor" }}</td>
+                            <td title="{{ device.device_unique_id }}">{{ device.device_unique_id|truncatechars:10 }}</td>
+                            <td>{{ device.system_time|date:"d.m.Y H:i:s" }}</td>
+                            <td>
+                                {% if device.status == 'awaiting_admin_approval' %}
+                                    <span class="badge bg-secondary">{{ device.get_status_display }}</span>
+                                {% elif device.status == 'threat' %}
+                                    <span class="badge bg-danger">{{ device.get_status_display }}</span>
+                                {% elif device.status == 'anonymous' %}
+                                    <span class="badge bg-info">{{ device.get_status_display }}</span>
+                                {% elif device.status == 'integrity_compromised' %}
+                                    <span class="badge bg-warning">{{ device.get_status_display }}</span>
+                                {% elif device.status == 'approved' %}
+                                    <span class="badge bg-success">{{ device.get_status_display }}</span>
+                                {% elif device.status == 'rejected' %}
+                                    <span class="badge bg-secondary">{{ device.get_status_display }}</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% with score=device.get_security_score %}
+                                    {% if score is not None %}
+                                        <div class="security-score-stars" data-score="{{ score }}">
+
+                                            {% if score >= 4.0 %}
+                                                <span class="badge bg-success">Çok İyi</span>
+                                            {% elif score >= 3.0 %}
+                                                <span class="badge bg-info">İyi</span>
+                                            {% elif score >= 2.0 %}
+                                                <span class="badge bg-warning">Orta</span>
+                                            {% else %}
+                                                <span class="badge bg-danger">Düşük/Kritik</span>
+                                            {% endif %}
+                                            {% for i in "12345" %}
+                                                {% if forloop.counter <= score %}
+                                                    <svg aria-hidden="true" focusable="false" class="pm-icon text-warning pm-icon-filled"><use href="/ui/ikonlar.svg#star"></use></svg>
+                                                {% elif forloop.counter0 < score and score < forloop.counter %}
+                                                    <svg aria-hidden="true" focusable="false" class="pm-icon text-warning"><use href="/ui/ikonlar.svg#star-half"></use></svg>
+                                                {% else %}
+                                                    <svg aria-hidden="true" focusable="false" class="pm-icon text-muted"><use href="/ui/ikonlar.svg#star"></use></svg>
+                                                {% endif %}
+                                            {% endfor %}
+                                        </div>
+                                    {% else %}
+                                        N/A
+                                    {% endif %}
+                                {% endwith %}
+                            </td>
+                            <td>
+                                <button class="pm-button btn btn-info btn-sm view-details-btn"
+                                        data-bs-toggle="modal" data-bs-target="#deviceDetailsModal"
+                                        data-id="{{ device.id }}"
+                                        data-hostname="{{ device.hostname|default:'Bilinmiyor' }}"
+                                        data-ip="{{ device.ip_address|default:'Bilinmiyor' }}"
+                                        data-mac="{{ device.mac_address|default:'Bilinmiyor' }}"
+                                        data-uniqueid="{{ device.device_unique_id|default:'-' }}"
+                                        data-uniqueid509x="{% if device.device_unique_id_509X %}Var{% else %}Yok{% endif %}"
+                                        data-tpmekkey="{% if device.tpm_ek_key %}Var{% else %}Yok{% endif %}"
+                                        
+                                        data-biosuuid="{{ device.bios_uuid|default:'-' }}"
+                                        data-baseboardserial="{{ device.baseboard_serial|default:'-' }}"
+                                        data-diskserial="{{ device.disk_serial|default:'-' }}"
+                                        data-cpumodel="{{ device.cpu_model|default:'-' }}"
+                                        data-installedpackages="{{ device.installed_packages_count|default:'-' }}"
+                                        data-is-uniqueid-present="{{ device.is_unique_id_present }}"
+                                        data-is-uniqueid-cert-valid="{{ device.is_unique_id_cert_509_valid }}"
+                                        data-uniqueid-cert-msg="{{ device.unique_id_cert_validation_message }}"
+                                        data-is-device-known="{{ device.is_device_known_in_db }}"
+                                        data-is-tpm-present="{{ device.is_tpm_present }}"
+                                        
+                                        
+                                        data-status="{{ device.get_status_display }}"
+                                        data-threatreason="{{ device.threat_reason|default:'-' }}"
+                                        data-approvalnotes="{{ device.approval_notes|default:'-' }}"
+                                        data-manufacturer="{{ device.device_manufacturer|default:'-' }}"
+                                        data-model="{{ device.device_model|default:'-' }}"
+                                        data-securityscore="{{ device.get_security_score|floatformat:1 }}">
+                                        Detay
+                                </button>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="11" class="text-center">Bekleyen cihaz isteği bulunamadı.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="deviceDetailsModal" tabindex="-1" aria-labelledby="deviceDetailsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="deviceDetailsModalLabel">Cihaz Detayları: <span id="modalHostname"></span></h5>
+                <button type="button" class="pm-close btn-close" data-bs-dismiss="modal" aria-label="Kapat"><svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#x"></use></svg></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="row g-4">
+                    <div class="col-md-6">
+                        <div class="pm-card card shadow-sm h-100">
+                            <div class="card-header bg-primary text-white">
+                                <h6 class="mb-0"><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#info"></use></svg> Temel Cihaz Bilgileri</h6>
+                            </div>
+                            <div class="card-body">
+                                <ul class="list-unstyled mb-0">
+                                    <li><strong>Cihaz adı:</strong> <span id="modalHostnameDetail"></span></li>
+                                    <li><strong>IP Adresi:</strong> <span id="modalIpAddress"></span></li>
+                                    <li><strong>MAC Adresi:</strong> <span id="modalMacAddress"></span></li>
+                                    <li><strong>CPU Model:</strong> <span id="modalCpuModel"></span></li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <div class="pm-card card shadow-sm h-100">
+                            <div class="card-header bg-info text-white">
+                                <h6 class="mb-0"><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#cpu"></use></svg> Donanım ve Sistem Bilgileri</h6>
+                            </div>
+                            <div class="card-body">
+                                <ul class="list-unstyled mb-0">
+                                    <li><strong>Benzersiz ID:</strong> <span id="modalUniqueId"></span></li>
+                                    <li><strong>BIOS UUID:</strong> <span id="modalBiosUuid"></span></li>
+                                    <li><strong>Anakart Seri:</strong> <span id="modalBaseboardSerial"></span></li>
+                                    <li><strong>Disk Seri:</strong> <span id="modalDiskSerial"></span></li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="col-12">
+                        <div class="pm-card card shadow-lg border-0">
+                            <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                                <h5 class="mb-0"><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#shield"></use></svg> Güvenlik Doğrulama Durumu</h5>
+                                <span class="badge fs-6" id="modalSecurityScoreBadge">
+                                    Durum: 
+                                    <span id="modalSecurityStars"></span>
+                                    <span id="modalSecurityScoreText"></span>
+                                </span>
+                            </div>
+                            <div class="card-body">
+                                <ul class="list-group list-group-flush">
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><svg aria-hidden="true" focusable="false" class="pm-icon me-2" id="tpmPresentIcon"><use href="/ui/ikonlar.svg#circle"></use></svg>TPM (Güvenilir Platform Modülü) Donanımı</span>
+                                        <span id="tpmPresentBadge" class="badge"></span>
+                                    </li>
+
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><svg aria-hidden="true" focusable="false" class="pm-icon me-2" id="deviceUniqueIdPresentIcon"><use href="/ui/ikonlar.svg#circle"></use></svg>Cihaz Benzersiz ID</span>
+                                        <span id="deviceUniqueIdPresentBadge" class="badge"></span>
+                                    </li>
+
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><svg aria-hidden="true" focusable="false" class="pm-icon me-2" id="deviceUniqueId509xIcon"><use href="/ui/ikonlar.svg#circle"></use></svg>Benzersiz ID Sertifikası (X.509)</span>
+                                        <span id="deviceUniqueId509xBadge" class="badge"></span>
+                                    </li>
+
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><svg aria-hidden="true" focusable="false" class="pm-icon me-2" id="deviceUniqueIdCertValidIcon"><use href="/ui/ikonlar.svg#circle"></use></svg>Sertifika Geçerliliği</span>
+                                        <span id="deviceUniqueIdCertValidBadge" class="badge"></span>
+                                    </li>
+
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><svg aria-hidden="true" focusable="false" class="pm-icon me-2" id="deviceKnownIcon"><use href="/ui/ikonlar.svg#circle"></use></svg>Cihaz Veritabanında Kayıtlı</span>
+                                        <span id="deviceKnownBadge" class="badge"></span>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12">
+                        <div class="pm-card card shadow-sm">
+                            <div class="card-header bg-warning text-dark">
+                                <h6 class="mb-0"><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#triangle-alert"></use></svg> Durum ve Notlar</h6>
+                            </div>
+                            <div class="card-body">
+                                <p><strong>Mevcut Durum:</strong> <span id="modalCurrentStatus"></span></p>
+                                <p><strong>Tehdit/Neden:</strong> <span id="modalThreatReason"></span></p>
+                                <p><strong>Yönetici Notları:</strong> <span id="modalApprovalNotes"></span></p>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="pm-button btn btn-danger" id="rejectDeviceBtn" data-id="">Reddet</button>
+                <button type="button" class="pm-button btn btn-success" id="approveDeviceBtn" data-id="">Onayla ve erişim rolünü seç</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>document.addEventListener("DOMContentLoaded", (function() {
+    function showDeviceStatus(icon, symbol, tone) {
+        icon.setAttribute("class", "pm-icon me-2 text-" + tone);
+        icon.querySelector("use").setAttribute("href", "/ui/ikonlar.svg#" + symbol);
+    }
+    var deviceDetailsModal = document.getElementById("deviceDetailsModal");
+    deviceDetailsModal.addEventListener("show.bs.modal", (function(event) {
+        var button = event.relatedTarget;
+        var deviceId = button.getAttribute("data-id");
+        var hostname = button.getAttribute("data-hostname");
+        var ipAddress = button.getAttribute("data-ip");
+        var macAddress = button.getAttribute("data-mac");
+        var uniqueId = button.getAttribute("data-uniqueid");
+        var uniqueId509x = button.getAttribute("data-uniqueid509x");
+        var tpmEkKey = button.getAttribute("data-tpmekkey");
+        var biosUuid = button.getAttribute("data-biosuuid");
+        var baseboardSerial = button.getAttribute("data-baseboardserial");
+        var diskSerial = button.getAttribute("data-diskserial");
+        var cpuModel = button.getAttribute("data-cpumodel");
+        var installedPackages = button.getAttribute("data-installedpackages");
+        var isUniqueIdPresent = button.getAttribute("data-is-uniqueid-present") === "True";
+        var isUniqueIdCertValid = button.getAttribute("data-is-uniqueid-cert-valid") === "True";
+        var uniqueIdCertMsg = button.getAttribute("data-uniqueid-cert-msg");
+        var isDeviceKnown = button.getAttribute("data-is-device-known") === "True";
+        var isTpmPresent = button.getAttribute("data-is-tpm-present") === "True";
+        var currentStatus = button.getAttribute("data-status");
+        var threatReason = button.getAttribute("data-threatreason");
+        var approvalNotes = button.getAttribute("data-approvalnotes");
+        var manufacturer = button.getAttribute("data-manufacturer");
+        var model = button.getAttribute("data-model");
+        var securityScore = button.getAttribute("data-securityscore");
+        document.getElementById("modalHostname").textContent = hostname;
+        document.getElementById("modalHostnameDetail").textContent = hostname;
+        document.getElementById("modalIpAddress").textContent = ipAddress;
+        document.getElementById("modalMacAddress").textContent = macAddress;
+        document.getElementById("modalUniqueId").textContent = uniqueId;
+        document.getElementById("modalBiosUuid").textContent = biosUuid;
+        document.getElementById("modalBaseboardSerial").textContent = baseboardSerial;
+        document.getElementById("modalDiskSerial").textContent = diskSerial;
+        document.getElementById("modalCpuModel").textContent = cpuModel;
+        var modalSecurityStarsElement = document.getElementById("modalSecurityStars");
+        var modalSecurityScoreBadge = document.getElementById("modalSecurityScoreBadge");
+        var modalSecurityScoreText = document.getElementById("modalSecurityScoreText");
+        let scoreText = "";
+        let badgeClass = "";
+        if (securityScore && securityScore !== "N/A") {
+            var score = parseFloat(securityScore);
+            if (score >= 4) {
+                badgeClass = "bg-success";
+                scoreText = "Çok İyi";
+            } else if (score >= 3) {
+                badgeClass = "bg-info";
+                scoreText = "İyi";
+            } else if (score >= 2) {
+                badgeClass = "bg-warning";
+                scoreText = "Orta";
+            } else {
+                badgeClass = "bg-danger";
+                scoreText = "Düşük/Kritik";
+            }
+            modalSecurityScoreBadge.className = `badge fs-6 ${badgeClass}`;
+            modalSecurityScoreText.textContent = scoreText;
+            let securityStarsHtml = "";
+            for (let i = 1; i <= 5; i++) {
+                if (i <= score) {
+                    securityStarsHtml += '<svg aria-hidden="true" focusable="false" class="pm-icon text-warning pm-icon-filled"><use href="/ui/ikonlar.svg#star"></use></svg>';
+                } else if (i - 1 < score && score < i) {
+                    securityStarsHtml += '<svg aria-hidden="true" focusable="false" class="pm-icon text-warning"><use href="/ui/ikonlar.svg#star-half"></use></svg>';
+                } else {
+                    securityStarsHtml += '<svg aria-hidden="true" focusable="false" class="pm-icon text-muted"><use href="/ui/ikonlar.svg#star"></use></svg>';
+                }
+            }
+            modalSecurityStarsElement.innerHTML = securityStarsHtml;
+        } else {
+            modalSecurityScoreBadge.className = "badge fs-6 bg-secondary";
+            modalSecurityScoreText.textContent = "";
+            modalSecurityStarsElement.innerHTML = "";
+        }
+        var deviceUniqueIdPresentBadge = document.getElementById("deviceUniqueIdPresentBadge");
+        var deviceUniqueIdPresentIcon = document.getElementById("deviceUniqueIdPresentIcon");
+        if (isUniqueIdPresent) {
+            deviceUniqueIdPresentBadge.className = "badge bg-success";
+            deviceUniqueIdPresentBadge.textContent = "Var";
+            showDeviceStatus(deviceUniqueIdPresentIcon, "circle-check", "success");
+        } else {
+            deviceUniqueIdPresentBadge.className = "badge bg-danger";
+            deviceUniqueIdPresentBadge.textContent = "Yok";
+            showDeviceStatus(deviceUniqueIdPresentIcon, "circle-x", "danger");
+        }
+        var deviceUniqueId509xBadge = document.getElementById("deviceUniqueId509xBadge");
+        var deviceUniqueId509xIcon = document.getElementById("deviceUniqueId509xIcon");
+        if (uniqueId509x === "Var") {
+            deviceUniqueId509xBadge.className = "badge bg-success";
+            deviceUniqueId509xBadge.textContent = "Var";
+            showDeviceStatus(deviceUniqueId509xIcon, "circle-check", "success");
+        } else {
+            deviceUniqueId509xBadge.className = "badge bg-danger";
+            deviceUniqueId509xBadge.textContent = "Yok";
+            showDeviceStatus(deviceUniqueId509xIcon, "circle-x", "danger");
+        }
+        var deviceUniqueIdCertValidBadge = document.getElementById("deviceUniqueIdCertValidBadge");
+        var deviceUniqueIdCertValidIcon = document.getElementById("deviceUniqueIdCertValidIcon");
+        if (isUniqueIdCertValid) {
+            deviceUniqueIdCertValidBadge.className = "badge bg-success";
+            deviceUniqueIdCertValidBadge.textContent = "Geçerli";
+            showDeviceStatus(deviceUniqueIdCertValidIcon, "circle-check", "success");
+        } else {
+            deviceUniqueIdCertValidBadge.className = "badge bg-danger";
+            deviceUniqueIdCertValidBadge.textContent = "Geçersiz";
+            showDeviceStatus(deviceUniqueIdCertValidIcon, "circle-x", "danger");
+        }
+        var deviceKnownBadge = document.getElementById("deviceKnownBadge");
+        var deviceKnownIcon = document.getElementById("deviceKnownIcon");
+        if (isDeviceKnown) {
+            deviceKnownBadge.className = "badge bg-success";
+            deviceKnownBadge.textContent = "Evet";
+            showDeviceStatus(deviceKnownIcon, "circle-check", "success");
+        } else {
+            deviceKnownBadge.className = "badge bg-info";
+            deviceKnownBadge.textContent = "Hayır";
+            showDeviceStatus(deviceKnownIcon, "info", "info");
+        }
+        var tpmPresentBadge = document.getElementById("tpmPresentBadge");
+        var tpmPresentIcon = document.getElementById("tpmPresentIcon");
+        if (isTpmPresent) {
+            tpmPresentBadge.className = "badge bg-success";
+            tpmPresentBadge.textContent = "Var";
+            showDeviceStatus(tpmPresentIcon, "circle-check", "success");
+        } else {
+            tpmPresentBadge.className = "badge bg-danger";
+            tpmPresentBadge.textContent = "Yok";
+            showDeviceStatus(tpmPresentIcon, "circle-x", "danger");
+        }
+        document.getElementById("modalCurrentStatus").textContent = currentStatus;
+        document.getElementById("modalThreatReason").textContent = threatReason;
+        document.getElementById("modalApprovalNotes").textContent = approvalNotes;
+        document.getElementById("approveDeviceBtn").setAttribute("data-id", deviceId);
+        document.getElementById("rejectDeviceBtn").setAttribute("data-id", deviceId);
+    }));
+    document.getElementById("approveDeviceBtn").addEventListener("click", (function() {
+        var pendingId = this.getAttribute("data-id");
+        if (!pendingId) {
+            alert("Cihaz ID'si bulunamadı. Lütfen sayfayı yenileyin.");
+            return;
+        }
+        if (confirm("Cihazı onaylamak istediğinize emin misiniz?")) {
+            fetch(`/api/approve-device/${pendingId}/`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": getCookie("csrftoken")
+                },
+                body: JSON.stringify({
+                    action: "approve"
+                })
+            }).then((response => response.json())).then((data => {
+                if (data.status === "approved" || data.status === "approved_with_warning") {
+                    alert(data.message + "\nRol atama sayfasına yönlendiriliyorsunuz.");
+                    window.location.href = `{% url "forum_yetki_new" %}?device_id=${data.user_id}`;
+                } else {
+                    alert("Cihaz onaylanamadı: " + (data.message || data.error));
+                }
+            })).catch((error => {
+                console.error("Hata:", error);
+                alert("Cihaz onaylanırken bir sorun oluştu.");
+            }));
+        }
+    }));
+    document.getElementById("rejectDeviceBtn").addEventListener("click", (function() {
+        var deviceId = this.getAttribute("data-id");
+        if (!deviceId) {
+            alert("Cihaz ID'si bulunamadı. Lütfen sayfayı yenileyin ve tekrar deneyin.");
+            return;
+        }
+        if (confirm("Cihazı reddetmek istediğinize emin misiniz?")) {
+            fetch(`/api/reject-device/${deviceId}/`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": getCookie("csrftoken")
+                },
+                body: JSON.stringify({
+                    action: "reject"
+                })
+            }).then((response => response.json())).then((data => {
+                if (data.success) {
+                    alert("Cihaz başarıyla reddedildi.");
+                    location.reload();
+                } else {
+                    alert("Cihaz reddedi: " + data.message);
+                    location.reload();
+                }
+            })).catch((error => {
+                console.error("Hata:", error);
+                alert("Cihaz reddedilirken bir sorun oluştu.");
+            }));
+        }
+    }));
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== "") {
+            const cookies = document.cookie.split(";");
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === name + "=") {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+}));</script>
+{% endblock %}
