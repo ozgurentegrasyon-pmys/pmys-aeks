@@ -256,7 +256,7 @@
                     }
                     return response.json();
                 })).then((data => {
-                    alert("Kayıt başarıyla silindi.");
+                    alert(data.message);
                     location.reload();
                 })).catch((error => {
                     alert("Hata: " + error.message);

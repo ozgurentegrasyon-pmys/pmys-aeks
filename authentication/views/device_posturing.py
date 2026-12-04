@@ -1,21 +1,16 @@
 from pmys_integration.common import submit_task
 from django.core.paginator import Paginator
-from django.shortcuts import render, get_object_or_404
+from django.shortcuts import render
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
-from rest_framework import status
 from authentication.models.base import User
 from authentication.models.device_post_tablo import DevicePostTablo
-from datetime import timedelta
 from django.utils import timezone
 import requests
-import logging
-
-logger = logging.getLogger(__name__)
 
 
 def device_posturing_view(request):
-    online_threshold = timezone.now() - timedelta(minutes=15)
+    online_threshold = timezone.now() - User.ONLINE_WINDOW
     online_devices = User.objects.filter(last_seen__gte=online_threshold).order_by("-last_seen")
     history = DevicePostTablo.objects.select_related("device").order_by("-timestamp", "-pk")
     page = Paginator(history, 200).get_page(request.GET.get("page"))
@@ -56,17 +51,6 @@ def send_query_to_agent(request):
 @api_view(["DELETE"])
 @permission_classes([])
 def delete_posture_result(request, result_id):
-    try:
-        record = get_object_or_404(DevicePostTablo, id=result_id)
-        record.delete()
-        logger.info(f"ID {result_id} olan sorgu sonucu başarıyla silindi.")
-        return Response(
-            {"status": "success", "message": "Sorgu sonucu başarıyla silindi."},
-            status=status.HTTP_200_OK,
-        )
-    except Exception as e:
-        logger.error(f"Sorgu sonucu silinirken bir hata oluştu: {e}")
-        return Response(
-            {"status": "error", "message": f"Bir hata oluştu: {str(e)}"},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        )
+    count, _ = DevicePostTablo.objects.filter(pk=result_id).delete()
+    message = "Sorgu sonucu silindi." if count else "Sorgu sonucu zaten kaldırılmış."
+    return Response({"status": "success", "message": message})
