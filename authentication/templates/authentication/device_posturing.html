@@ -102,6 +102,14 @@
         </table>
     </div>
 
+    {% if posture_results.has_other_pages %}
+    <nav class="d-flex flex-wrap align-items-center gap-3 my-3" aria-label="Cihaz sorgusu sonuçları">
+        {% if posture_results.has_previous %}<a href="?page={{ posture_results.previous_page_number }}">Önceki sayfa</a>{% endif %}
+        <span>Sayfa {{ posture_results.number }} / {{ posture_results.paginator.num_pages }}</span>
+        {% if posture_results.has_next %}<a href="?page={{ posture_results.next_page_number }}">Sonraki sayfa</a>{% endif %}
+    </nav>
+    {% endif %}
+
     <div class="modal fade" id="queryModal" tabindex="-1" aria-labelledby="queryModalLabel" aria-hidden="true">
         <div class="modal-dialog">
             <div class="modal-content">

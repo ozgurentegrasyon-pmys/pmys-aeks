@@ -1,4 +1,5 @@
 from pmys_integration.common import submit_task
+from django.core.paginator import Paginator
 from django.shortcuts import render, get_object_or_404
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
@@ -14,24 +15,15 @@ logger = logging.getLogger(__name__)
 
 
 def device_posturing_view(request):
-    try:
-        record_count = DevicePostTablo.objects.count()
-        if record_count > 200:
-            old_records_to_delete = DevicePostTablo.objects.order_by("timestamp")[200:]
-            deleted_count, _ = old_records_to_delete.delete()
-            logger.info(f"Veritabanından {deleted_count} adet eski DevicePostTablo kaydı silindi.")
-        online_threshold = timezone.now() - timedelta(minutes=15)
-        online_devices = User.objects.filter(last_seen__gte=online_threshold).order_by("-last_seen")
-        posture_results = DevicePostTablo.objects.all().order_by("-timestamp")[:200]
-        context = {"online_devices": online_devices, "posture_results": posture_results}
-        return render(request, "authentication/device_posturing.html", context)
-    except Exception as e:
-        logger.error(f"device_posturing_view'da bir hata oluştu: {e}")
-        return render(
-            request,
-            "authentication/device_posturing.html",
-            {"online_devices": [], "error_message": "Cihazlar listelenirken bir hata oluştu."},
-        )
+    online_threshold = timezone.now() - timedelta(minutes=15)
+    online_devices = User.objects.filter(last_seen__gte=online_threshold).order_by("-last_seen")
+    history = DevicePostTablo.objects.select_related("device").order_by("-timestamp", "-pk")
+    page = Paginator(history, 200).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "authentication/device_posturing.html",
+        {"online_devices": online_devices, "posture_results": page},
+    )
 
 
 @api_view(["POST"])
