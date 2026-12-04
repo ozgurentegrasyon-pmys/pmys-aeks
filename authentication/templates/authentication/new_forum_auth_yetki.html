@@ -243,42 +243,41 @@
 {% for user in users %}
 <div class="modal fade" id="permissionModal{{ user.id }}" tabindex="-1" aria-labelledby="permissionModalLabel{{ user.id }}" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-        <div class="modal-content border-0 shadow-lg">
-            <div class="modal-header bg-primary text-white p-4" style="background: linear-gradient(45deg, #007bff, #0056b3);">
+        <form class="modal-content border-0 shadow-lg" action="{% url 'forum_yetki_new' %}" method="POST" data-pmys-form>
+            <div class="modal-header bg-primary text-white p-3" style="background: linear-gradient(45deg, #007bff, #0056b3);">
                 <h5 class="modal-title" id="permissionModalLabel{{ user.id }}">
                     <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#shield-check"></use></svg>Yetki Ayarlama: <span class="fw-bold">{{ user.hostname|default:"Bilinmiyor" }}</span>
                 </h5>
                 <button type="button" class="pm-close btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Kapat"><svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#x"></use></svg></button>
             </div>
-            <form action="{% url 'forum_yetki_new' %}" method="POST">
-                {% csrf_token %}
-                <input type="hidden" name="device_id" value="{{ user.id }}">
-                <input type="hidden" name="q" value="{{ request.GET.q }}">
-                <div class="modal-body p-4">
-                    <div class="list-group">
-                        {% for role_item in roles %}
-                        <label class="list-group-item list-group-item-action d-flex gap-3 py-3 rounded-4 mb-2">
-                            <input class="form-check-input flex-shrink-0" type="radio" name="role" id="role_{{ user.id }}_{{ role_item.value }}" value="{{ role_item.value }}" {% if user.role == role_item.value %}checked{% endif %} required>
-                            <div class="w-100">
-                                <div class="d-flex w-100 justify-content-between">
-                                    <h6 class="mb-0 fw-bold">{{ role_item.name }}</h6>
-                                </div>
-                                <p class="mb-0 opacity-75">{{ role_item.desc }}</p>
+            {% csrf_token %}
+            <input type="hidden" name="device_id" value="{{ user.id }}">
+            <input type="hidden" name="q" value="{{ request.GET.q }}">
+            <div class="modal-body p-3">
+                <div class="alert alert-danger" role="alert" data-form-error hidden></div>
+                <div class="list-group">
+                    {% for role_item in roles %}
+                    <label class="list-group-item list-group-item-action d-flex gap-3 py-2 rounded-4 mb-1">
+                        <input class="form-check-input flex-shrink-0" type="radio" name="role" id="role_{{ user.id }}_{{ role_item.value }}" value="{{ role_item.value }}" {% if user.role == role_item.value %}checked{% endif %} required>
+                        <div class="w-100">
+                            <div class="d-flex w-100 justify-content-between">
+                                <h6 class="mb-0 fw-bold">{{ role_item.name }}</h6>
                             </div>
-                        </label>
-                        {% endfor %}
-                    </div>
+                            <p class="mb-0 opacity-75">{{ role_item.desc }}</p>
+                        </div>
+                    </label>
+                    {% endfor %}
                 </div>
-                <div class="modal-footer d-flex justify-content-between p-3 border-top">
-                    <button type="button" class="pm-button btn btn-outline-secondary me-2" data-bs-dismiss="modal">
-                        <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#circle-x"></use></svg> Vazgeç
-                    </button>
-                    <button type="submit" class="pm-button btn btn-primary">
-                        <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#save"></use></svg> Rolü Güncelle
-                    </button>
-                </div>
-            </form>
-        </div>
+            </div>
+            <div class="modal-footer d-flex justify-content-between p-3 border-top">
+                <button type="button" class="pm-button btn btn-outline-secondary me-2" data-bs-dismiss="modal">
+                    <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#circle-x"></use></svg> Vazgeç
+                </button>
+                <button type="submit" class="pm-button btn btn-primary">
+                    <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#save"></use></svg> Rolü Güncelle
+                </button>
+            </div>
+        </form>
     </div>
 </div>
 {% endfor %}

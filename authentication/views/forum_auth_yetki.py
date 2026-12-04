@@ -1,18 +1,24 @@
-from django.shortcuts import render, get_object_or_404, redirect
-from authentication.models import User, AdminUserInfo
-from django.db.models import Q
 import logging
-import psycopg2
-from django.conf import settings
-from pmys_integration.radius import ROLE_GROUPS
-from authentication.utils import log_action
 import subprocess
+from urllib.parse import urlencode
+
+from django.db import transaction
+from django.db.models import Q
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+
+from authentication.models import AdminUserInfo, User
+from authentication.utils import log_action
+from pmys_integration.radius import ROLE_GROUPS, set_device_role
 
 logger = logging.getLogger(__name__)
 
-ROLE_TO_GROUP_MAP = ROLE_GROUPS
-MAC_AUTH_ATTRIBUTE = "Calling-Station-Id"
-MAC_AUTH_OP = "=="
+def role_result(request, query, **notice):
+    url = reverse("forum_yetki_new") + "?" + urlencode({"q": query, **notice})
+    if request.get_preferred_type(["text/html", "application/json"]) == "application/json":
+        return JsonResponse({"redirect": url})
+    return redirect(url)
 
 
 def forum_auth_yetki(request):
@@ -23,53 +29,22 @@ def forum_auth_yetki(request):
         search_query = request.POST.get("q", "")
         try:
             selected_role = int(selected_role_str)
-            new_radcheck_username = ROLE_TO_GROUP_MAP.get(selected_role)
-            if not new_radcheck_username:
-                raise ValueError("Seçilen rol ID'si geçerli bir KULLANICI ADINA sahip değil.")
-        except (ValueError, TypeError) as e:
-            error = f"Hata: Lütfen geçerli bir rol seçimi yapın. Detay: {str(e)}"
+            new_radcheck_username = ROLE_GROUPS[selected_role]
+        except (KeyError, ValueError, TypeError):
+            error = "Geçerli bir cihaz rolü seçin."
             log_action(
                 user=request.user,
                 action_type="Hata (Yetkilendirme)",
                 message=f"Yönetici {request.user.username}, geçersiz bir rol atamaya çalıştı.",
             )
-            return redirect(f"{request.path}?q={search_query}&error={error}")
-        user_instance = None
+            return role_result(request, search_query, error=error)
         try:
-            user_instance = get_object_or_404(User, id=user_id)
-            old_role_display = user_instance.get_role_display()
-            mac_address = user_instance.mac_address.upper()
-            user_instance.role = selected_role
-            user_instance.save()
-            conn = None
-            try:
-                conn = psycopg2.connect(
-                    dbname=settings.DATABASES["default"]["NAME"],
-                    user=settings.DATABASES["default"]["USER"],
-                    password=settings.DATABASES["default"]["PASSWORD"],
-                    host=settings.DATABASES["default"]["HOST"],
-                    port=settings.DATABASES["default"]["PORT"],
-                )
-                cursor = conn.cursor()
-                cursor.execute(
-                    "DELETE FROM radcheck WHERE attribute = %s AND value = %s;",
-                    (MAC_AUTH_ATTRIBUTE, mac_address),
-                )
-                cursor.execute(
-                    "INSERT INTO radcheck (username, attribute, op, value) VALUES (%s, %s, %s, %s);",
-                    (new_radcheck_username, MAC_AUTH_ATTRIBUTE, MAC_AUTH_OP, mac_address),
-                )
-                conn.commit()
-                cursor.close()
-            except Exception as db_e:
-                logger.error(
-                    f"FreeRADIUS DB (radcheck - Calling-Station-Id) güncellenirken hata oluştu: {db_e}",
-                    exc_info=True,
-                )
-                raise Exception(f"Veritabanı güncelleme hatası: {str(db_e)}")
-            finally:
-                if conn:
-                    conn.close()
+            with transaction.atomic():
+                user_instance = get_object_or_404(User.objects.select_for_update(), pk=user_id)
+                old_role_display = user_instance.get_role_display()
+                user_instance.role = selected_role
+                user_instance.save(update_fields=["role"])
+                set_device_role(user_instance.mac_address, selected_role)
             admin_info = AdminUserInfo.objects.first()
             if (
                 not admin_info
@@ -131,16 +106,16 @@ def forum_auth_yetki(request):
             message = (
                 f"Cihazın ({user_instance.hostname}) rolü başarıyla güncellendi. {coa_message}"
             )
-            return redirect(f"{request.path}?q={search_query}&message={message}")
+            return role_result(request, search_query, message=message)
         except Exception as e:
             logger.error(f"Cihaz rolü atanırken genel hata oluştu: {e}", exc_info=True)
-            error = f"Rol atama işlemi sırasında bir hata oluştu: {str(e)}"
+            error = "Rol güncellemesi tamamlanamadı. Cihaz kaydını kontrol edin."
             log_action(
                 user=request.user,
                 action_type="Hata (Rol Ataması)",
                 message=f"Yönetici {request.user.username}, cihazına rol atarken bir hata oluştu: {str(e)}",
             )
-            return redirect(f"{request.path}?q={search_query}&error={error}")
+            return role_result(request, search_query, error=error)
     if search_query:
         users = User.objects.filter(
             Q(hostname__icontains=search_query)

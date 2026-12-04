@@ -16,7 +16,7 @@
                 <div class="row">
                     <div class="col-12">
                         {% for message in messages %}
-                            <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
+                            <div class="alert {{ message.tags }} alert-dismissible fade show" role="alert">
                                 {{ message }}
                                 <button type="button" class="pm-close btn-close" data-bs-dismiss="alert" aria-label="Kapat"><svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#x"></use></svg></button>
                             </div>
@@ -25,8 +25,9 @@
                 </div>
             {% endif %}
 
-            <form method="post" action="{% if device %}{% url 'device_edit' device.id %}{% else %}{% url 'device_create' %}{% endif %}">
+            <form method="post" data-pmys-form data-success-path="{% url 'device_list' %}" action="{% if device %}{% url 'device_edit' device.id %}{% else %}{% url 'device_create' %}{% endif %}">
                 {% csrf_token %}
+                <div class="alert alert-danger" data-form-error role="alert" hidden></div>
                 
                 <fieldset class="mb-4 p-3 border rounded aeks-device-fields">
                     <legend class="float-none w-auto px-2 fs-5 text-secondary">Cihaz bilgileri ve erişim rolü</legend>
@@ -34,20 +35,20 @@
                         
                         <div class="col-md-6 mb-3">
                             <label for="hostname" class="form-label">Cihaz adı <span class="text-danger">*</span></label>
-                            <input type="text" class="form-control" id="hostname" name="hostname" value="{{ device.hostname|default_if_none:'' }}" required>
+                            <input type="text" class="form-control" id="hostname" name="hostname" value="{{ values.hostname|default_if_none:'' }}" required>
                         </div>
                         
                         <div class="col-md-6 mb-3">
                             <label for="ip_address" class="form-label">IP Adresi <span class="text-danger">*</span></label>
-                            <input type="text" class="form-control" id="ip_address" name="ip_address" value="{{ device.ip_address|default_if_none:'' }}" required>
+                            <input type="text" class="form-control" id="ip_address" name="ip_address" value="{{ values.ip_address|default_if_none:'' }}" required>
                         </div>
                         
                         <div class="col-md-6 mb-3">
                             <label for="mac_address" class="form-label">MAC Adresi <span class="text-danger">*</span></label>
                             <input type="text" class="form-control" id="mac_address" name="mac_address" 
-                                value="{% if device %}{{ display_mac_address }}{% else %}{{ request.POST.mac_address|default_if_none:'' }}{% endif %}"
+                                value="{{ display_mac_address|default_if_none:'' }}"
                                 required 
-                                pattern="^([0-9A-Fa-f]{2}[-]){5}([0-9A-Fa-f]{2})$" 
+                                pattern="([0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}"
                                 title="Lütfen MAC adresini XX-XX-XX-XX-XX-XX formatında girin.">
                             <small class="form-text text-muted">Örnek biçim: 00-11-22-33-44-55</small>
                         </div>
@@ -55,12 +56,12 @@
                         <div class="col-md-6 mb-3">
                             <label for="role" class="form-label">Cihaz Rolü (VLAN Grubu) <span class="text-danger">*</span></label>
                             <select class="form-select" id="role" name="role" required>
-                                <option value="" disabled {% if not device.role %}selected{% endif %}>Rol seçin</option>
-                                <option value="1" {% if device.role == 1 %}selected{% endif %}>1 - Yönetici (VLAN 13)</option>
-                                <option value="2" {% if device.role == 2 %}selected{% endif %}>2 - Personel (VLAN 10)</option>
-                                <option value="3" {% if device.role == 3 %}selected{% endif %}>3 - Misafir (VLAN 11)</option>
-                                <option value="4" {% if device.role == 4 %}selected{% endif %}>4 - IoT Cihazları (VLAN 12)</option>
-                                <option value="5" {% if device.role == 5 %}selected{% endif %}>5 - Karantina (VLAN 20)</option>
+                                <option value="" disabled {% if not values.role %}selected{% endif %}>Rol seçin</option>
+                                <option value="1" {% if values.role|stringformat:"s" == "1" %}selected{% endif %}>1 - Yönetici (VLAN 13)</option>
+                                <option value="2" {% if values.role|stringformat:"s" == "2" %}selected{% endif %}>2 - Personel (VLAN 10)</option>
+                                <option value="3" {% if values.role|stringformat:"s" == "3" %}selected{% endif %}>3 - Misafir (VLAN 11)</option>
+                                <option value="4" {% if values.role|stringformat:"s" == "4" %}selected{% endif %}>4 - IoT Cihazları (VLAN 12)</option>
+                                <option value="5" {% if values.role|stringformat:"s" == "5" %}selected{% endif %}>5 - Karantina (VLAN 20)</option>
                             </select>
                         </div>
                     </div>

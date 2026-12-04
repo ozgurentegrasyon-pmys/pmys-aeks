@@ -75,6 +75,55 @@
     }
     return originalFetch(request);
   };
+
+  function setFormBusy(form, busy) {
+    form.setAttribute("aria-busy", String(busy));
+    form.querySelector('[type="submit"]').disabled = busy;
+  }
+
+  document.addEventListener("submit", async (event) => {
+    const form = event.target;
+    if (!form.matches('form[data-pmys-form][method="post" i]') ||
+        !window.location.pathname.startsWith(prefix + "/")) return;
+    event.preventDefault();
+    if (form.getAttribute("aria-busy") === "true") return;
+
+    const notice = form.querySelector("[data-form-error]");
+    notice.hidden = true;
+    setFormBusy(form, true);
+    const fallback = "İşlem sonucu alınamadı. Sayfayı yenileyip kaydı kontrol edin.";
+    try {
+      const response = await window.fetch(form.action, {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        body: new URLSearchParams(new FormData(form)),
+        mode: "same-origin",
+        credentials: "same-origin",
+        redirect: "error",
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || result?.detail || fallback);
+      if (typeof result?.redirect !== "string") throw new Error(fallback);
+      const target = new URL(result.redirect, form.action);
+      const expected = new URL(form.dataset.successPath || form.action, form.action);
+      if (target.origin !== window.location.origin || target.pathname !== expected.pathname) {
+        throw new Error(fallback);
+      }
+      window.location.assign(target.href);
+    } catch (error) {
+      notice.textContent = error instanceof TypeError ? fallback : error.message;
+      notice.hidden = false;
+      setFormBusy(form, false);
+    }
+  });
+
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      document.querySelectorAll('form[data-pmys-form][aria-busy="true"]')
+        .forEach((form) => setFormBusy(form, false));
+    }
+  });
+
   const originalOpen = XMLHttpRequest.prototype.open;
   const originalSend = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
