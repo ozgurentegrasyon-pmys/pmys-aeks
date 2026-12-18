@@ -1,26 +1,17 @@
+from django.core.paginator import Paginator
 from django.shortcuts import render
-from django.db.models import Q
-from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
-from authentication.models.LogEntry_tablo import LogYonetimi
+from django.views.decorators.http import require_GET
+
+from authentication.models import LogYonetimi
+from .event_search import search_records
 
 
+@require_GET
 def log_olay_yonetimi_view(request):
-    query = request.GET.get("q")
-    page = request.GET.get("page", 1)
-    logs_list = LogYonetimi.objects.all()
-    if query:
-        logs_list = logs_list.filter(
-            Q(action_type__icontains=query)
-            | Q(message__icontains=query)
-            | Q(user__username__icontains=query)
-        )
-    logs_list = logs_list.order_by("-action_time")
-    paginator = Paginator(logs_list, 30)
-    try:
-        logs = paginator.page(page)
-    except PageNotAnInteger:
-        logs = paginator.page(1)
-    except EmptyPage:
-        logs = paginator.page(paginator.num_pages)
-    context = {"logs": logs, "query": query}
-    return render(request, "authentication/log_olay_yonetimi.html", context)
+    query = request.GET.get("q", "").strip()
+    rows = search_records(
+        LogYonetimi.objects.select_related("user"), query,
+        "action_type", "message", "user__username", "action_time"
+    ).order_by("-action_time", "-pk")
+    logs = Paginator(rows, 30).get_page(request.GET.get("page", 1))
+    return render(request, "authentication/log_olay_yonetimi.html", {"logs": logs, "query": query})

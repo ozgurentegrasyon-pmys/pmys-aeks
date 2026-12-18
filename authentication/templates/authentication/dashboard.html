@@ -44,24 +44,24 @@
         display: flex;
         justify-content: space-between;
         align-items: flex-start;
-        flex-wrap: wrap; 
+        flex-wrap: wrap;
         padding: 10px;
     }
     .todo-item .form-check {
-        flex-grow: 1; 
-        flex-shrink: 1; 
-        min-width: 0; 
+        flex-grow: 1;
+        flex-shrink: 1;
+        min-width: 0;
         display: flex;
         align-items: flex-start;
         padding-right: 10px;
     }
     .todo-content {
-        word-wrap: break-word; 
-        overflow-wrap: break-word; 
+        word-wrap: break-word;
+        overflow-wrap: break-word;
     }
     .btn-group {
-        flex-shrink: 0; 
-        margin-left: auto; 
+        flex-shrink: 0;
+        margin-left: auto;
     }
 </style>
 {% endblock %}
@@ -131,7 +131,7 @@
             </div>
         </div>
     </div>
-    
+
     <div class="row g-2 mb-2">
         <div class="col-xl-3 col-lg-6 col-md-6 col-sm-12 animate__animated animate__fadeInUp">
             <div class="pm-card card card-hover h-100 p-3">
@@ -175,6 +175,7 @@
                         <input type="text" id="todo-input" aria-label="Yeni görev" class="form-control me-2" placeholder="Yeni görev">
                         <button id="add-todo-btn" aria-label="Görev ekle" title="Görev ekle" class="pm-button btn btn-primary"><svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#plus"></use></svg></button>
                     </div>
+                    <p class="text-danger" role="alert" id="todo-error" hidden></p>
                     <div class="list-group" id="todo-list-container">
                         {% for todo in todos %}
                         <li class="list-group-item d-flex justify-content-between align-items-start rounded-3 mb-2 p-2 todo-item {% if todo.is_completed %}list-group-item-success{% endif %}" data-todo-id="{{ todo.id }}">
@@ -203,7 +204,6 @@
     const onlineDevicesCount = parseInt("{{ online_devices_count }}") || 0;
     const offlineDevicesCount = parseInt("{{ offline_devices_count }}") || 0;
     const dbTotalDevices = parseInt("{{ DB_total_devices_count }}") || 0;
-    const pendingCount = parseInt("{{ pending_count }}") || 0;
     const registeredScanCount = parseInt("{{ registered_scan_count }}") || 0;
     const notRegisteredScanCount = parseInt("{{ not_registered_scan_count }}") || 0;
     const resolvedThreatsCount = parseInt("{{ resolved_threats_count }}") || 0;
@@ -213,8 +213,7 @@
     const guestCount = parseInt("{{ guest_count }}") || 0;
     const iotCount = parseInt("{{ iot_count }}") || 0;
     const quarantineCount = parseInt("{{ quarantine_count }}") || 0;
-    const contractorCount = parseInt("{{ contractor_count }}") || 0;
-    const authorizationActualData = [ adminCount, employeeCount, guestCount, iotCount, quarantineCount, contractorCount ];
+    const authorizationActualData = [ adminCount, employeeCount, guestCount, iotCount, quarantineCount ];
     enablePmysChartJsTheme();
     function createDoughnutChart(ctx, labels, data, colors) {
         const chart = ctx.canvas;
@@ -256,165 +255,96 @@
             }
         });
     }
-    function createBarChart(ctx, labels, dataSets) {
-        new Chart(ctx, {
-            type: "bar",
-            data: {
-                labels: labels,
-                datasets: dataSets
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        ticks: {
-                            font: {
-                                size: 10
-                            }
-                        },
-                        grid: {
-                            drawOnChartArea: false
-                        },
-                        max: pendingCount > 0 ? pendingCount + 1 : 3
-                    },
-                    x: {
-                        beginAtZero: true,
-                        ticks: {
-                            font: {
-                                size: 10
-                            }
-                        },
-                        grid: {
-                            drawOnChartArea: false
-                        }
-                    }
-                },
-                plugins: {
-                    legend: {
-                        display: dataSets.length > 1
-                    }
-                }
-            }
-        });
-    }
     createDoughnutChart(document.getElementById("onlineOfflineChart").getContext("2d"), [ "Çevrimiçi", "Çevrimdışı" ], [ onlineDevicesCount, offlineDevicesCount ], [ "success", "muted" ]);
     createDoughnutChart(document.getElementById("dbRegisteredChart").getContext("2d"), [ "Tanımlı", "Tanımlı Değil" ], [ registeredScanCount, notRegisteredScanCount ], [ "success", "warning" ]);
     createDoughnutChart(document.getElementById("threatsChart").getContext("2d"), [ "Çözülmedi", "Çözüldü" ], [ unresolvedThreatsCount, resolvedThreatsCount ], [ "danger", "success" ]);
-    createDoughnutChart(document.getElementById("authorizationStatusChart").getContext("2d"), [ "Yönetici", "Personel", "Misafir", "IoT cihazı", "Karantina", "Yüklenici" ], authorizationActualData, [ "accent", "info", "muted", "warning", "danger", "success" ]);
-    const pendingRequestsChartElement = document.getElementById("pendingRequestsChart");
-    if (pendingRequestsChartElement) {
-        createBarChart(pendingRequestsChartElement.getContext("2d"), [ "Bekleyen İstek" ], [ {
-            label: "Sayı",
-            data: [ pendingCount ],
-            pmysColors: "warning"
-        } ]);
+    createDoughnutChart(document.getElementById("authorizationStatusChart").getContext("2d"), [ "Yönetici", "Personel", "Misafir", "IoT cihazı", "Karantina" ], authorizationActualData, [ "accent", "info", "muted", "warning", "danger" ]);
+ }));
+</script>
+<script>
+const todoInput = document.getElementById("todo-input");
+const addTodoBtn = document.getElementById("add-todo-btn");
+const todoList = document.getElementById("todo-list-container");
+const todoError = document.getElementById("todo-error");
+
+function showTodoError(message) {
+    todoError.textContent = message;
+    todoError.hidden = !message;
+}
+
+async function saveTodo(url, method, data) {
+    const response = await fetch(url, {
+        method,
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify(data)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !(result.id || result.status === "success")) {
+        throw new Error(result.error || result.detail || "Görev kaydedilemedi. Sayfayı yenileyip tekrar deneyin.");
     }
-    const todoInput = document.getElementById("todo-input");
-    const addTodoBtn = document.getElementById("add-todo-btn");
-    const todoListContainer = document.getElementById("todo-list-container");
-    addTodoBtn.addEventListener("click", (async () => {
-        const content = todoInput.value.trim();
-        if (content) {
-            try {
-                const response = await fetch("/add-todo/", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        "X-CSRFToken": getCookie("csrftoken")
-                    },
-                    body: JSON.stringify({
-                        content: content
-                    })
-                });
-                if (response.ok) {
-                    const newTodo = await response.json();
-                    addTodoToDOM(newTodo);
-                    todoInput.value = "";
-                } else {
-                    console.error("Failed to add todo");
-                }
-            } catch (error) {
-                console.error("Error:", error);
-            }
-        }
-    }));
-    function addTodoToDOM(todo) {
-        const li = document.createElement("li");
-        li.className = "list-group-item d-flex justify-content-between align-items-start rounded-3 mb-2 p-2 todo-item";
-        li.setAttribute("data-todo-id", todo.id);
-        if (todo.is_completed) {
-            li.classList.add("list-group-item-success");
-        }
-        li.innerHTML = `\n                <div class="form-check d-flex align-items-start me-auto">\n                    <input aria-label="Görev tamamlandı" class="form-check-input mt-1 me-2 todo-checkbox" type="checkbox" ${todo.is_completed ? "checked" : ""}>\n                    <span class="todo-content ${todo.is_completed ? "text-decoration-line-through text-muted" : ""}"></span>\n                </div>\n                <div class="btn-group" role="group" style="flex-shrink: 0;">\n                    <button aria-label="Görevi sil" title="Görevi sil" class="pm-button btn btn-sm btn-outline-danger delete-todo-btn"><svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#trash-2"></use></svg></button>\n                </div>\n            `;
-        li.querySelector(".todo-content").textContent = todo.content;
-        todoListContainer.prepend(li);
+    return result;
+}
+
+async function createTodo() {
+    const content = todoInput.value.trim();
+    if (!content || addTodoBtn.disabled) return;
+    showTodoError("");
+    addTodoBtn.disabled = true;
+    todoInput.readOnly = true;
+    try {
+        const item = await saveTodo("{% url 'add_todo' %}", "POST", {content});
+        const row = document.createElement("li");
+        row.dataset.todoId = item.id;
+        row.className = "list-group-item d-flex justify-content-between align-items-start rounded-3 mb-2 p-2 todo-item";
+        row.innerHTML = `<div class="form-check d-flex align-items-start me-auto">
+            <input aria-label="Görev tamamlandı" class="form-check-input mt-1 me-2 todo-checkbox" type="checkbox">
+            <span class="todo-content"></span></div>
+            <div class="btn-group" role="group"><button aria-label="Görevi sil" title="Görevi sil"
+              class="pm-button btn btn-sm btn-outline-danger delete-todo-btn">
+              <svg aria-hidden="true" class="pm-icon"><use href="/ui/ikonlar.svg#trash-2"></use></svg>
+            </button></div>`;
+        row.querySelector(".todo-content").textContent = item.content;
+        todoList.prepend(row);
+        todoInput.value = "";
+    } catch (error) {
+        showTodoError(error instanceof TypeError ? "Sunucuya ulaşılamadı. Yeniden deneyin." : error.message);
+    } finally {
+        addTodoBtn.disabled = false;
+        todoInput.readOnly = false;
+        todoInput.focus();
     }
-    todoListContainer.addEventListener("click", (async e => {
-        const todoItem = e.target.closest(".todo-item");
-        if (!todoItem) return;
-        const todoId = todoItem.getAttribute("data-todo-id");
-        if (e.target.closest(".delete-todo-btn")) {
-            try {
-                const response = await fetch(`/delete-todo/${todoId}/`, {
-                    method: "DELETE",
-                    headers: {
-                        "X-CSRFToken": getCookie("csrftoken")
-                    }
-                });
-                if (response.ok) {
-                    todoItem.remove();
-                } else {
-                    console.error("Failed to delete todo");
-                }
-            } catch (error) {
-                console.error("Error:", error);
-            }
+}
+
+addTodoBtn.addEventListener("click", createTodo);
+todoInput.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.isComposing) createTodo();
+});
+todoList.addEventListener("click", async event => {
+    const control = event.target.closest(".delete-todo-btn, .todo-checkbox");
+    if (!control) return;
+    const row = control.closest(".todo-item");
+    const id = row.dataset.todoId;
+    const removing = control.classList.contains("delete-todo-btn");
+    showTodoError("");
+    row.querySelectorAll("input,button").forEach(item => item.disabled = true);
+    try {
+        if (removing) {
+            await saveTodo(`/delete-todo/${id}/`, "DELETE");
+            row.remove();
+        } else {
+            const result = await saveTodo(`/update-todo/${id}/`, "PUT", {is_completed:control.checked});
+            control.checked = result.is_completed;
+            const text = row.querySelector(".todo-content");
+            text.classList.toggle("text-decoration-line-through", result.is_completed);
+            text.classList.toggle("text-muted", result.is_completed);
+            row.classList.toggle("list-group-item-success", result.is_completed);
         }
-        if (e.target.classList.contains("todo-checkbox")) {
-            const isCompleted = e.target.checked;
-            try {
-                const response = await fetch(`/update-todo/${todoId}/`, {
-                    method: "PUT",
-                    headers: {
-                        "Content-Type": "application/json",
-                        "X-CSRFToken": getCookie("csrftoken")
-                    },
-                    body: JSON.stringify({
-                        is_completed: isCompleted
-                    })
-                });
-                if (response.ok) {
-                    const todoContent = todoItem.querySelector(".todo-content");
-                    if (isCompleted) {
-                        todoContent.classList.add("text-decoration-line-through", "text-muted");
-                        todoItem.classList.add("list-group-item-success");
-                    } else {
-                        todoContent.classList.remove("text-decoration-line-through", "text-muted");
-                        todoItem.classList.remove("list-group-item-success");
-                    }
-                } else {
-                    console.error("Failed to update todo");
-                }
-            } catch (error) {
-                console.error("Error:", error);
-            }
-        }
-    }));
-    function getCookie(name) {
-        let cookieValue = null;
-        if (document.cookie && document.cookie !== "") {
-            const cookies = document.cookie.split(";");
-            for (let i = 0; i < cookies.length; i++) {
-                const cookie = cookies[i].trim();
-                if (cookie.startsWith(name + "=")) {
-                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
-                    break;
-                }
-            }
-        }
-        return cookieValue;
+    } catch (error) {
+        if (!removing) control.checked = !control.checked;
+        showTodoError(error instanceof TypeError ? "Sunucuya ulaşılamadı. Yeniden deneyin." : error.message);
+    } finally {
+        row.querySelectorAll("input,button").forEach(item => item.disabled = false);
     }
-}));</script>
+});
+</script>
 {% endblock %}

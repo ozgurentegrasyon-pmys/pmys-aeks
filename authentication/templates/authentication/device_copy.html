@@ -1,0 +1,27 @@
+document.querySelectorAll(".view-duid-btn").forEach(button => {
+    button.addEventListener("click", async () => {
+        const field = document.getElementById(button.dataset.inputId);
+        if (!field?.value) return;
+        let copied = false;
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(field.value);
+                copied = true;
+            }
+        } catch {}
+        if (!copied) {
+            field.focus();
+            field.select();
+            try { copied = document.execCommand("copy"); } catch {}
+        }
+        const notice = button.nextElementSibling?.matches("[data-copy-status]")
+            ? button.nextElementSibling : document.createElement("small");
+        notice.dataset.copyStatus = "";
+        notice.setAttribute("role", "status");
+        notice.className = "w-100 mt-1";
+        notice.textContent = copied ? "Cihaz kimliği kopyalandı." : "Kimlik seçildi. Kopyalamak için Ctrl+C tuşlarına basın.";
+        button.after(notice);
+        clearTimeout(button.copyTimer);
+        button.copyTimer = setTimeout(() => notice.remove(), 4500);
+    });
+});

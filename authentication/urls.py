@@ -128,5 +128,5 @@ urlpatterns = [
     path("api/admin/profile/set-password/", set_admin_password, name="set_admin_password"),
     path("api/admin/profile/remove-password/", remove_admin_password, name="remove_admin_password"),
     path("api/admin/settings/network/", network_settings, name="update_admin_settings"),
-    path("api/radius/server-ca/", server_certificate),
+    path("api/radius/server-ca/", server_certificate, name="server_certificate"),
 ]

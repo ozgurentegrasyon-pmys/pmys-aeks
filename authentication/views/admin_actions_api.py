@@ -1,21 +1,25 @@
-from rest_framework.decorators import api_view
-from rest_framework.response import Response
-from rest_framework import status
-from authentication.models import User, Pending
-from authentication.models.tehdit_tablo import Threat
-from django.utils import timezone
-from django.db import transaction
-from django.shortcuts import get_object_or_404
-from django.http import Http404
+import logging
+
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
+from django.db import IntegrityError, transaction
+from django.http import Http404
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from pmys_integration.radius import set_device_role
+from rest_framework import status
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+from authentication.models import Pending, User
+from authentication.models.tehdit_tablo import Threat
+from authentication.utils import log_action
 from authentication.views.freeradius_utils import (
     add_ca_certificate_to_freeradius,
-    remove_ca_certificate_from_freeradius,
 )
-import logging
-from authentication.utils import log_action
-from .certificate_review import certificate_changed, approve_certificate_review
+
+from .certificate_review import approve_certificate_review, certificate_changed
+from .devices import clear_group, device_locked
 
 logger = logging.getLogger(__name__)
 
@@ -25,14 +29,16 @@ def _map_pending_status_to_user_status(pending_status, is_user_known_before):
         return "threat_detected"
     elif pending_status == "integrity_compromised":
         return "integrity_compromised"
-    if not is_user_known_before:
+    if pending_status == "anonymous" and not is_user_known_before:
         return "anonymous_registered"
     return "active"
 
 
 def _create_or_update_user_from_pending(pending_entry):
     user_in_db = (
-        User.objects.select_for_update().filter(mac_address=pending_entry.mac_address).first()
+        User.objects.select_for_update()
+        .filter(mac_address__iexact=pending_entry.mac_address)
+        .first()
     )
     is_user_known_before = user_in_db is not None
     user_status_to_set = _map_pending_status_to_user_status(
@@ -62,12 +68,14 @@ def _create_or_update_user_from_pending(pending_entry):
     ):
         review_defaults = approve_certificate_review(user_in_db, pending_entry)
     user, created = User.objects.update_or_create(
-        mac_address=pending_entry.mac_address,
+        mac_address=user_in_db.mac_address if user_in_db else pending_entry.mac_address,
         defaults={
             "pmys_device_id": pending_entry.pmys_device_id
             or (user_in_db.pmys_device_id if user_in_db else None),
-            "ip_address": pending_entry.ip_address,
-            "hostname": pending_entry.hostname,
+            "ip_address": pending_entry.ip_address
+            or (user_in_db.ip_address if user_in_db else "Bilinmiyor"),
+            "hostname": pending_entry.hostname
+            or (user_in_db.hostname if user_in_db else pending_entry.mac_address),
             "tpm_ek_key": pending_entry.tpm_ek_key,
             "bios_uuid": pending_entry.bios_uuid,
             "baseboard_serial": pending_entry.baseboard_serial,
@@ -93,8 +101,13 @@ def _create_or_update_user_from_pending(pending_entry):
     )
     if created:
         user.registered_at = initial_registered_at
+    if device_locked(user) and user.role != 5:
+        user.old_role = user.old_role or user.role
+        user.role = 5
     user.save()
-    return (user, created)
+    set_device_role(user.mac_address, user.role)
+    clear_group(user.mac_address)
+    return user, created
 
 
 def _handle_freeradius_addition(user, pending_entry, request_notes):
@@ -133,110 +146,87 @@ def _handle_freeradius_addition(user, pending_entry, request_notes):
     return None
 
 
+def pending_for_review(pending_id):
+    return get_object_or_404(
+        Pending.objects.select_for_update().filter(status__in=Pending.REVIEW_STATUSES),
+        pk=pending_id,
+    )
+
+
+def conflict_response():
+    return Response(
+        {"error": "Bu istek daha önce sonuçlandırıldı veya artık mevcut değil."}, status=404
+    )
+
+
 @api_view(["POST"])
-@transaction.atomic
 def approve_pending_device(request, pending_id):
-    user_instance = request.user
     try:
-        pending_entry = get_object_or_404(Pending.objects.select_for_update(), id=pending_id)
-        user_instance = request.user
-        request_notes = request.data.get("notes", "Yönetici tarafından manuel onaylandı.")
-        freeradius_response = _handle_freeradius_addition(None, pending_entry, request_notes)
-        if freeradius_response and hasattr(freeradius_response, "data"):
-            freeradius_message = freeradius_response.data.get("message", "Bilinmeyen Hata")
+        with transaction.atomic():
+            pending = pending_for_review(pending_id)
+            if not pending.mac_address:
+                return Response({"error": "Cihazın MAC adresi eksik."}, status=400)
+            notes = request.data.get("notes", "") if isinstance(request.data, dict) else ""
+            user, created = _create_or_update_user_from_pending(pending)
+            pending.status = "approved"
+            pending.approval_notes = notes
+            pending.save(update_fields=["status", "approval_notes"])
             log_action(
-                user=user_instance,
-                action_type="Onay Başarısız",
-                message=f"Yönetici {user_instance.username}, cihaz '{pending_entry.hostname}' onayını tamamlayamadı. {freeradius_message}",
-                related_object=pending_entry,
+                user=request.user,
+                action_type="Cihaz Onaylandı",
+                message=f"{user.hostname} ({user.mac_address}) cihazının kaydı onaylandı.",
+                related_object=user,
             )
-            return freeradius_response
-        user, created = _create_or_update_user_from_pending(pending_entry)
-        user.guvenlik_durumu_puani = pending_entry.get_security_score()
-        user.save()
-        user_id_to_redirect = user.id
-        pending_entry.status = "approved"
-        pending_entry.approval_notes = request_notes
-        pending_entry.save()
-        pending_entry.delete()
-        action = "güncellendi" if not created else "eklendi"
-        log_action(
-            user=user_instance,
-            action_type="Cihaz Onaylandı",
-            message=f"Yönetici {user_instance.username}, '{user.hostname}' ({user.mac_address}) cihazını başarılı bir şekilde onayladı. Cihaz kayıtlı cihazlara {action}.",
-            related_object=user,
+            pending.delete()
+            failure = _handle_freeradius_addition(user, pending, notes)
+            if failure is not None:
+                transaction.set_rollback(True)
+        if failure is not None:
+            log_action(
+                user=request.user,
+                action_type="Onay Başarısız",
+                message=f"{pending.hostname} cihazının kaydı onaylanamadı. {failure.data['message']}",
+                related_object=Pending.objects.filter(pk=pending_id).first(),
+            )
+            return failure
+        message = (
+            f"{user.hostname} cihazı kaydedildi."
+            if created
+            else f"{user.hostname} cihazının kaydı güncellendi."
         )
+        if device_locked(user):
+            message += " Güvenlik kısıtlaması devam ediyor."
+        return Response({"message": message, "status": "approved", "user_id": user.pk})
+    except Http404:
+        return conflict_response()
+    except IntegrityError:
         return Response(
-            {
-                "message": f"Cihaz '{user.hostname}' başarıyla manuel onaylandı ve kayıtlı cihazlara {action}.",
-                "status": "approved",
-                "user_id": user_id_to_redirect,
-            },
-            status=status.HTTP_200_OK,
+            {"error": "Cihaz kimliği veya sertifika başka bir kayıtla eşleşiyor."}, status=409
         )
-    except (Pending.DoesNotExist, Http404):
-        logger.error(f"Bekleyen cihaz {pending_id} bulunamadı.")
-        log_action(
-            user=request.user,
-            action_type="Hata (Cihaz Onayı)",
-            message=f"Yönetici {user_instance.username}, bulunamayan bir bekleyen cihazı (ID: {pending_id}) onaylamaya çalıştı.",
-        )
-        return Response({"error": "Bekleyen cihaz bulunamadı."}, status=status.HTTP_404_NOT_FOUND)
-    except Exception as e:
-        logger.error(f"Bekleyen cihaz {pending_id} onaylanırken hata oluştu: {e}", exc_info=True)
-        log_action(
-            user=request.user,
-            action_type="Hata (Cihaz Onayı)",
-            message=f"Yönetici {user_instance.username}, bekleyen cihazı (ID: {pending_id}) onaylarken beklenmedik bir hata oluştu: {str(e)}",
-        )
-        return Response(
-            {"error": f"Bir hata oluştu: {str(e)}"},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        )
+    except Exception:
+        logger.exception("Bekleyen cihaz onaylanamadı")
+        return Response({"error": "Cihaz onaylanamadı. Kaydı kontrol edin."}, status=500)
 
 
 @api_view(["POST"])
 def reject_pending_device(request, pending_id):
     try:
-        pending_entry = get_object_or_404(Pending, id=pending_id)
-        user_instance = request.user
-        notes = request.data.get("notes", "Yönetici tarafından reddedildi.")
-        if pending_entry.ca_certificate_pem and pending_entry.device_unique_id:
-            success, message = remove_ca_certificate_from_freeradius(pending_entry.device_unique_id)
-            if not success:
-                logger.warning(
-                    f"FreeRADIUS sertifikası kaldırılamadı: {message}. Cihaz ID: {pending_entry.id}"
-                )
-        log_action(
-            user=user_instance,
-            action_type="Cihaz Reddedildi",
-            message=f"Yönetici {user_instance.username}, '{pending_entry.hostname}' ({pending_entry.mac_address}) cihazını reddetti. Notlar: {notes}",
-            related_object=pending_entry,
-        )
-        pending_entry.delete()
-        return Response(
-            {
-                "message": f"Cihaz '{pending_entry.hostname}' başarıyla reddedildi.",
-                "status": "rejected",
-            },
-            status=status.HTTP_200_OK,
-        )
-    except (Pending.DoesNotExist, Http404):
-        logger.error(f"Reddedilmeye çalışılan bekleyen cihaz (ID: {pending_id}) bulunamadı.")
-        log_action(
-            user=request.user,
-            action_type="Hata (Cihaz Reddi)",
-            message=f"Yönetici {request.user.username}, bulunamayan bir bekleyen cihazı (ID: {pending_id}) reddetmeye çalıştı.",
-        )
-        return Response({"error": "Bekleyen cihaz bulunamadı."}, status=status.HTTP_404_NOT_FOUND)
-    except Exception as e:
-        logger.error(f"Bekleyen cihaz {pending_id} reddedilirken hata oluştu: {e}", exc_info=True)
-        log_action(
-            user=request.user,
-            action_type="Hata (Cihaz Reddi)",
-            message=f"Yönetici {request.user.username}, bekleyen cihazı (ID: {pending_id}) reddederken beklenmedik bir hata oluştu: {str(e)}",
-        )
-        return Response(
-            {"error": f"Bir hata oluştu: {str(e)}"},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        )
+        with transaction.atomic():
+            pending = pending_for_review(pending_id)
+            notes = request.data.get("notes", "") if isinstance(request.data, dict) else ""
+            pending.status = "rejected"
+            pending.approval_notes = notes
+            pending.save(update_fields=["status", "approval_notes"])
+            log_action(
+                user=request.user,
+                action_type="Cihaz Reddedildi",
+                message=f"{pending.hostname} ({pending.mac_address}) cihazının kaydı reddedildi. {notes}".strip(),
+                related_object=pending,
+            )
+            pending.delete()
+        return Response({"message": "Cihaz kaydı reddedildi.", "status": "rejected"})
+    except Http404:
+        return conflict_response()
+    except Exception:
+        logger.exception("Bekleyen cihaz reddedilemedi")
+        return Response({"error": "Cihaz kaydı reddedilemedi. Yeniden deneyin."}, status=500)

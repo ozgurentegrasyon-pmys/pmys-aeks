@@ -1,112 +1,73 @@
-from django.core.management.base import BaseCommand
-from django.db.models import Q
-from authentication.models import User, Threat, Suggestion
-from django.utils import timezone
 from datetime import timedelta
-import logging
 
-logger = logging.getLogger(__name__)
+from django.core.management.base import BaseCommand
+from django.db import transaction
+from django.utils import timezone
+
+from authentication.models import Suggestion, Threat, User
+
+
+MANAGED = {
+    "admin_privileges", "certificate_issue", "threat_unresolved", "quarantine_issue", "inactive_device",
+}
+
+
+def recommendations(device, threats, cutoff):
+    name = device.hostname or device.mac_address
+    if device.role in (1, 2) and (device.status in ("threat_detected", "integrity_compromised") or threats):
+        yield "admin_privileges", f"{name} için erişim yetkilerini gözden geçirin."
+    if not device.device_unique_id_509X_gercerligi or device.certificate_revocation_status != "valid":
+        yield "certificate_issue", f"{name} cihazının sertifikası doğrulanamadı. Sertifikanın geçerliliğini kontrol edin."
+    if threats:
+        other = f" Bu cihaza ait {len(threats)} açık kayıt var." if len(threats) > 1 else ""
+        yield "threat_unresolved", f"{name} · {threats[0]}{other}"
+    if device.role == 5:
+        yield "quarantine_issue", f"{name} karantinada. Erişim vermeden önce açık olayları kontrol edin."
+    elif device.last_seen and device.last_seen < cutoff:
+        yield "inactive_device", f"{name} 90 günden uzun süredir bağlantı kurmadı. Cihazın hâlâ kullanıldığını doğrulayın."
+
+
+@transaction.atomic
+def refresh_suggestions():
+    cutoff = timezone.now() - timedelta(days=90)
+    devices = list(User.objects.select_for_update().order_by("pk"))
+    incidents = {}
+    for device_id, reason in Threat.objects.filter(
+        user__isnull=False, is_resolved=False
+    ).order_by("-detected_at", "-pk").values_list("user_id", "threat_reason"):
+        incidents.setdefault(device_id, []).append(reason)
+    existing = {}
+    stale = []
+    for item in Suggestion.objects.select_for_update().filter(
+        suggestion_type__in=MANAGED, user__isnull=False
+    ).order_by("-is_dismissed", "-created_at", "-pk"):
+        key = (item.user_id, item.suggestion_type)
+        if key not in existing:
+            existing[key] = item
+        elif not item.is_dismissed:
+            stale.append(item.pk)
+    count = 0
+    for device in devices:
+        for kind, text in recommendations(device, incidents.get(device.pk), cutoff):
+            item = existing.pop((device.pk, kind), None)
+            if not item:
+                Suggestion.objects.create(
+                    user=device, mac_address=device.mac_address, suggestion_type=kind, suggestion_text=text
+                )
+                count += 1
+            elif item.suggestion_text != text or item.mac_address != device.mac_address:
+                item.mac_address = device.mac_address
+                item.suggestion_text = text
+                item.is_dismissed = False
+                item.save(update_fields=["mac_address", "suggestion_text", "is_dismissed"])
+    stale.extend(row.pk for row in existing.values() if not row.is_dismissed)
+    Suggestion.objects.filter(pk__in=stale).delete()
+    return count
 
 
 class Command(BaseCommand):
-    help = "Automatically generates and updates security suggestions for the admin dashboard."
+    help = "Açık olayları ve cihaz durumlarını inceleyip yönetici önerilerini günceller."
 
     def handle(self, *args, **options):
-        self.stdout.write(self.style.SUCCESS("Generating and updating suggestions..."))
-        try:
-            existing_suggestions = set(
-                Suggestion.objects.filter(is_dismissed=False).values_list(
-                    "suggestion_type", "user__id", "mac_address"
-                )
-            )
-            new_suggestions_to_create = []
-            current_valid_suggestions = set()
-            admin_threats = User.objects.filter(
-                Q(registered_at__isnull=False),
-                Q(role__in=[1, 2, 6]),
-                Q(status__in=["threat_detected", "integrity_compromised"]),
-            )
-            for device in admin_threats:
-                suggestion_data = {
-                    "user": device,
-                    "mac_address": device.mac_address,
-                    "suggestion_type": "admin_privileges",
-                    "suggestion_text": f"Yüksek yetkiye sahip **{device.hostname}** cihazında güvenlik ihlali algılandı. ({device.get_role_display()}) rolünü kontrol edin ve karantinaya alın.",
-                }
-                suggestion_tuple = ("admin_privileges", device.id, device.mac_address)
-                if suggestion_tuple not in existing_suggestions:
-                    new_suggestions_to_create.append(Suggestion(**suggestion_data))
-                current_valid_suggestions.add(suggestion_tuple)
-            cert_issues = User.objects.filter(
-                Q(registered_at__isnull=False), device_unique_id_509X_gercerligi=False
-            )
-            for device in cert_issues:
-                suggestion_data = {
-                    "user": device,
-                    "mac_address": device.mac_address,
-                    "suggestion_type": "certificate_issue",
-                    "suggestion_text": f"**{device.hostname}** cihazının sertifikası doğrulanamadı. Sertifika geçerliliğini kontrol edin.",
-                }
-                suggestion_tuple = ("certificate_issue", device.id, device.mac_address)
-                if suggestion_tuple not in existing_suggestions:
-                    new_suggestions_to_create.append(Suggestion(**suggestion_data))
-                current_valid_suggestions.add(suggestion_tuple)
-            unresolved_threats = Threat.objects.filter(is_resolved=False)
-            for threat in unresolved_threats:
-                if threat.user and threat.user.registered_at:
-                    suggestion_data = {
-                        "user": threat.user,
-                        "mac_address": threat.mac_address,
-                        "suggestion_type": "threat_unresolved",
-                        "suggestion_text": f"**{threat.user.hostname}** cihazında çözülmemiş bir tehdit var: **{threat.threat_reason}**. Sorunu çözün ve tehdidi kapatın.",
-                    }
-                    suggestion_tuple = ("threat_unresolved", threat.user.id, threat.mac_address)
-                    if suggestion_tuple not in existing_suggestions:
-                        new_suggestions_to_create.append(Suggestion(**suggestion_data))
-                    current_valid_suggestions.add(suggestion_tuple)
-            quarantined_devices = User.objects.filter(Q(registered_at__isnull=False), Q(role=5))
-            for device in quarantined_devices:
-                suggestion_data = {
-                    "user": device,
-                    "mac_address": device.mac_address,
-                    "suggestion_type": "quarantine_issue",
-                    "suggestion_text": f"**{device.hostname}** cihazı karantinada. Sorun çözüldüyse normal bir role atayın.",
-                }
-                suggestion_tuple = ("quarantine_issue", device.id, device.mac_address)
-                if suggestion_tuple not in existing_suggestions:
-                    new_suggestions_to_create.append(Suggestion(**suggestion_data))
-                current_valid_suggestions.add(suggestion_tuple)
-            inactive_threshold = timezone.now() - timedelta(days=90)
-            inactive_devices = User.objects.filter(
-                Q(registered_at__isnull=False),
-                Q(last_seen__isnull=False) & Q(last_seen__lt=inactive_threshold),
-            ).exclude(role=5)
-            for device in inactive_devices:
-                suggestion_data = {
-                    "user": device,
-                    "mac_address": device.mac_address,
-                    "suggestion_type": "inactive_device",
-                    "suggestion_text": f"**{device.hostname}** cihazı 90 günden uzun süredir ağa bağlanmadı. Artık kullanılmıyorsa kaydını silmeyi düşünebilirsiniz.",
-                }
-                suggestion_tuple = ("inactive_device", device.id, device.mac_address)
-                if suggestion_tuple not in existing_suggestions:
-                    new_suggestions_to_create.append(Suggestion(**suggestion_data))
-                current_valid_suggestions.add(suggestion_tuple)
-            if new_suggestions_to_create:
-                Suggestion.objects.bulk_create(new_suggestions_to_create)
-                self.stdout.write(
-                    self.style.SUCCESS(f"Added {len(new_suggestions_to_create)} new suggestions.")
-                )
-            suggestions_to_delete = Suggestion.objects.filter(is_dismissed=False)
-            for suggestion in suggestions_to_delete:
-                suggestion_tuple = (
-                    suggestion.suggestion_type,
-                    suggestion.user.id if suggestion.user else None,
-                    suggestion.mac_address,
-                )
-                if suggestion_tuple not in current_valid_suggestions:
-                    suggestion.delete()
-            self.stdout.write(self.style.SUCCESS("Suggestions updated successfully."))
-        except Exception as e:
-            self.stderr.write(self.style.ERROR(f"Error generating suggestions: {e}"))
-            logger.error(f"Error in generate_suggestions: {e}", exc_info=True)
+        count = refresh_suggestions()
+        self.stdout.write(self.style.SUCCESS(f"Öneriler güncellendi. Yeni öneri sayısı {count}."))

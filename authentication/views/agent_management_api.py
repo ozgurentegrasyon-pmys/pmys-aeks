@@ -1,24 +1,39 @@
+import logging
+import re
+
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
-from rest_framework import status
-from authentication.models.base import User, Pending
-from authentication.models.tehdit_tablo import Threat
-from django.utils import timezone
-from django.db import transaction
-from .cert_utils import get_cert_info_from_pem, is_certificate_format_and_time_valid
-import logging
-from authentication.utils import log_action
+
+from authentication.models.base import Pending, User
 from authentication.models.butunluk_tablo import ButunlukTablo
+from authentication.models.tehdit_tablo import Threat
+from authentication.utils import log_action
+from pmys_integration.radius import set_device_role
+
+from .cert_utils import get_cert_info_from_pem, is_certificate_format_and_time_valid
 from .certificate_review import certificate_changed
-import sys
+from .devices import clear_group
 
 logger = logging.getLogger(__name__)
 
 
+def normalized_mac(value):
+    if not isinstance(value, str):
+        return None
+    mac = value.strip().lower().replace("-", ":")
+    return mac if re.fullmatch(r"[0-9a-f]{2}(?::[0-9a-f]{2}){5}", mac) else None
+
+
+def matching_mac(mac):
+    return Q(mac_address__iexact=mac) | Q(mac_address__iexact=mac.replace(":", "-"))
+
+
 def _extract_device_info(request_data):
-    mac_address = request_data.get("mac_address", "").lower()
-    if not mac_address:
-        mac_address = None
+    mac_address = normalized_mac(request_data.get("mac_address"))
     return {
         "hostname": request_data.get("hostname", "Bilinmiyor"),
         "ipv4": request_data.get("ip_address", "Bilinmiyor"),
@@ -81,7 +96,17 @@ def _create_threat_record(user, device_info, threat_reason):
         )
 
 
-def _check_and_update_user(user_in_db, device_info, cert_details, current_time):
+def quarantine(user):
+    if user.role in (1, 2, 3, 4) and user.old_role not in (1, 2, 3, 4):
+        user.old_role = user.role
+    if user.status != "revoked_cert":
+        user.status = "quarantined"
+    user.role = 5
+    set_device_role(user.mac_address, user.role)
+    clear_group(user.mac_address)
+
+
+def _check_and_update_user(user_in_db, device_info, cert_details, current_time, same_agent):
     threat_reason = None
     logger.info(f"\n--- Cihaz Users tablosunda MAC adresinden bulundu: {user_in_db.hostname} ---")
     hardware_mismatches = []
@@ -136,49 +161,18 @@ def _check_and_update_user(user_in_db, device_info, cert_details, current_time):
         else:
             logger.info(f"Yinelenen bütünlük ihlali tehdidi engellendi: {user_in_db.hostname}")
         user_in_db.integrity_hash = integrity_hash_from_request
-        if user_in_db.role != 5 and user_in_db.old_role is None:
-            user_in_db.old_role = user_in_db.role
-        user_in_db.status = "quarantined"
-        user_in_db.role = 5
-        user_in_db.save()
-        butunluk_obj.integrity_status = "compromised"
-        butunluk_obj.save(update_fields=["integrity_status"])
-        try:
-            import psycopg2
-            from django.conf import settings
-            from pmys_integration.radius import ROLE_GROUPS
-
-            ROLE_TO_GROUP_MAP = ROLE_GROUPS
-            conn = psycopg2.connect(
-                dbname=settings.DATABASES["default"]["NAME"],
-                user=settings.DATABASES["default"]["USER"],
-                password=settings.DATABASES["default"]["PASSWORD"],
-                host=settings.DATABASES["default"]["HOST"],
-                port=settings.DATABASES["default"]["PORT"],
-            )
-            cursor = conn.cursor()
-            cursor.execute(
-                "DELETE FROM radusergroup WHERE username = %s;", (user_in_db.mac_address,)
-            )
-            quarantine_group_name = ROLE_TO_GROUP_MAP.get(5)
-            if quarantine_group_name:
-                cursor.execute(
-                    "INSERT INTO radusergroup (username, groupname) VALUES (%s, %s);",
-                    (user_in_db.mac_address, quarantine_group_name),
-                )
-            conn.commit()
-            cursor.close()
-            conn.close()
-            logger.info(
-                f"FreeRADIUS grubu '{user_in_db.mac_address}' için '{quarantine_group_name}' olarak güncellendi."
-            )
-        except Exception as e:
-            logger.error(
-                f"FreeRADIUS veritabanı güncellenirken KRİTİK HATA oluştu: {e}", exc_info=True
-            )
+        quarantine(user_in_db)
+        user_in_db.save(update_fields=["old_role", "status", "role", "integrity_hash"])
+        if butunluk_obj.integrity_status != "compromised":
+            butunluk_obj.integrity_status = "compromised"
+            butunluk_obj.save(update_fields=["integrity_status"])
     else:
         current_ip = device_info.get("ipv4")
-        if user_in_db.ip_address and current_ip and (user_in_db.ip_address != current_ip):
+        same_identity = (
+            same_agent and user_in_db.device_unique_id
+            and user_in_db.device_unique_id == device_info.get("device_unique_id")
+        )
+        if not same_identity and user_in_db.ip_address and current_ip and user_in_db.ip_address != current_ip:
             hardware_mismatches.append(
                 f"IP Adresi değişti. Eski: {user_in_db.ip_address}, Yeni: {current_ip}"
             )
@@ -218,12 +212,12 @@ def _check_and_update_user(user_in_db, device_info, cert_details, current_time):
             )
             logger.warning(f"!!! GÜVENLİK TEHDİDİ ALGILANDI: {threat_reason}")
             _create_threat_record(user_in_db, device_info, threat_reason)
-            user_in_db.status = "quarantined"
-            user_in_db.save()
+            quarantine(user_in_db)
+            user_in_db.save(update_fields=["old_role", "status", "role"])
         else:
             user_in_db.last_seen = current_time
-            user_in_db.ip_address = device_info.get("ipv4", user_in_db.ip_address)
-            user_in_db.hostname = device_info.get("hostname", user_in_db.hostname)
+            user_in_db.ip_address = device_info.get("ipv4") or user_in_db.ip_address
+            user_in_db.hostname = device_info.get("hostname") or user_in_db.hostname
             user_in_db.save(update_fields=["last_seen", "ip_address", "hostname"])
             logger.info(
                 f"Cihaz '{user_in_db.hostname}' - MAC: {user_in_db.mac_address} - bilgileri güncellendi."
@@ -247,9 +241,9 @@ def _update_or_create_pending_entry(
     is_tpm_present = bool(device_info.get("tpm_ek_key"))
     if pending_status is None:
         return None
-    pending_entry, created = Pending.objects.update_or_create(
-        mac_address=device_info.get("mac_address"),
+    pending_entry, created = Pending.objects.filter(matching_mac(device_info["mac_address"])).update_or_create(
         defaults={
+            "mac_address": device_info["mac_address"],
             "ip_address": device_info.get("ipv4"),
             "hostname": device_info.get("hostname"),
             "tpm_ek_key": device_info.get("tpm_ek_key"),
@@ -339,8 +333,10 @@ def _determine_final_permission(user_in_db, final_pending_entry, mac_address):
 
 
 @transaction.atomic
-def process_registration(request_data):
+def process_registration(request_data, *, agent_id=None):
     try:
+        if not isinstance(request_data, dict):
+            return Response({"error": "Geçersiz cihaz kaydı."}, status=400)
         device_info = _extract_device_info(request_data)
         mac_address = device_info.get("mac_address")
         if not mac_address:
@@ -362,13 +358,15 @@ def process_registration(request_data):
         )
         current_time = timezone.now()
         pending_entry_in_db = (
-            Pending.objects.select_for_update().filter(mac_address=mac_address).first()
+            Pending.objects.select_for_update().filter(matching_mac(mac_address)).first()
         )
-        user_in_db = User.objects.select_for_update().filter(mac_address=mac_address).first()
+        user_in_db = User.objects.select_for_update().filter(matching_mac(mac_address)).first()
         final_pending_entry = None
+        if pending_entry_in_db and pending_entry_in_db.status in ("denied", "rejected"):
+            return Response({"izin": False, "status": "denied", "message": "Cihazın erişimi reddedildi."}, status=403)
         if pending_entry_in_db and pending_entry_in_db.status == "approved":
             user_in_db, created = User.objects.update_or_create(
-                mac_address=pending_entry_in_db.mac_address,
+                mac_address=user_in_db.mac_address if user_in_db else pending_entry_in_db.mac_address,
                 defaults={
                     "pmys_device_id": pending_entry_in_db.pmys_device_id,
                     "hostname": pending_entry_in_db.hostname,
@@ -393,7 +391,6 @@ def process_registration(request_data):
             logger.info(
                 f"Yönetici tarafından onaylanan cihaz Users tablosuna aktarıldı: {user_in_db.hostname}"
             )
-            user_in_db = User.objects.filter(mac_address=mac_address).first()
             final_pending_entry = None
         elif user_in_db and (
             user_in_db.last_seen is not None or user_in_db.device_unique_id is not None
@@ -401,15 +398,14 @@ def process_registration(request_data):
             logger.info(
                 f"Cihaz '{user_in_db.hostname}' zaten kayıtlı ve daha önce bağlanmış. Bilgileri kontrol ediliyor..."
             )
-            was_revoked = user_in_db.status == "revoked_cert"
-            user_in_db = _check_and_update_user(user_in_db, device_info, cert_details, current_time)
-            if was_revoked:
-                user_in_db.status = "revoked_cert"
-                user_in_db.save(update_fields=["status"])
+            same_agent = bool(agent_id and user_in_db.pmys_device_id == agent_id)
+            user_in_db = _check_and_update_user(
+                user_in_db, device_info, cert_details, current_time, same_agent
+            )
             if certificate_changed(user_in_db, certificate_serial_number, certificate_thumbprint):
-                if user_in_db.status != "revoked_cert":
-                    user_in_db.status = "quarantined"
-                    user_in_db.save(update_fields=["status"])
+                if user_in_db.role != 5 or user_in_db.status not in ("quarantined", "revoked_cert"):
+                    quarantine(user_in_db)
+                    user_in_db.save(update_fields=["old_role", "status", "role"])
                 final_pending_entry = _update_or_create_pending_entry(
                     device_info,
                     cert_details,
@@ -459,16 +455,10 @@ def process_registration(request_data):
             "is_device_known_in_db": is_device_known_in_db_for_response,
         }
         return Response(response_data, status=http_status)
-    except Exception as e:
-        exc_type, exc_obj, exc_tb = sys.exc_info()
-        fname = exc_tb.tb_frame.f_code.co_filename
-        logger.error(
-            f"[Hata]: register_agent - İstek işlenirken beklenmedik bir hata oluştu: {e} | Dosya: {fname} | Satır: {exc_tb.tb_lineno}"
-        )
-        return Response(
-            {"error": f"Sunucu hatası: İstek işlenirken beklenmedik bir hata oluştu: {str(e)}"},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        )
+    except Exception:
+        transaction.set_rollback(True)
+        logger.exception("Cihaz kaydı tamamlanamadı.")
+        return Response({"error": "Cihaz kaydı tamamlanamadı."}, status=500)
 
 
 @api_view(["POST"])

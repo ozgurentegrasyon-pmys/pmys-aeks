@@ -1,31 +1,27 @@
 from django.db.models.signals import post_save
 from django.dispatch import receiver
+
 from .models.base import Pending
-from .models.tehdit_tablo import Threat
 from .models.notification_tablo import Notification
 from .models.oneri_tablo import Suggestion
+from .models.tehdit_tablo import Threat
 
 
 @receiver(post_save, sender=Pending)
 def handle_pending_save(sender, instance, created, **kwargs):
-    if created:
-        Notification.objects.create(
-            type="new_device",
-            message=f"Yeni cihaz İsteiği geldi: '{instance.hostname}' (MAC: {instance.mac_address})",
-            pending_device=instance,
-        )
-    elif instance.status == "approved":
-        Notification.objects.create(
-            type="device_approved",
-            message=f"Cihaz onaylandı: '{instance.hostname}' sisteme eklendi.",
-            pending_device=instance,
-        )
-    elif instance.status == "denied":
-        Notification.objects.create(
-            type="device_denied",
-            message=f"Cihaz reddedildi: '{instance.hostname}' adlı cihazın erişimi engellendi.",
-            pending_device=instance,
-        )
+    if kwargs.get("raw"):
+        return
+    if instance.status == "approved":
+        kind, message = "device_approved", f"{instance.hostname} cihazının kaydı onaylandı."
+    elif instance.status in {"denied", "rejected"}:
+        kind, message = "device_denied", f"{instance.hostname} cihazının kaydı reddedildi."
+    elif created:
+        kind = "new_device"
+        message = f"{instance.hostname} ({instance.mac_address}) için yeni bir kayıt isteği var."
+    else:
+        return
+    if not Notification.objects.filter(type=kind, pending_device=instance).exists():
+        Notification.objects.create(type=kind, message=message, pending_device=instance)
 
 
 @receiver(post_save, sender=Threat)

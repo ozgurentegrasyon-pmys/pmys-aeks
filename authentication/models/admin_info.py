@@ -50,3 +50,8 @@ class AdminUserInfo(models.Model):
 
     def has_password(self):
         return self.password_hash is not None and self.password_hash != ""
+
+
+class ScreenLock(models.Model):
+    session_key = models.CharField(max_length=64, primary_key=True)
+    locked_at = models.DateTimeField(auto_now_add=True, db_index=True)

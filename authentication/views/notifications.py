@@ -5,8 +5,9 @@ from django.views.decorators.http import require_GET
 import json
 
 
+@require_GET
 def get_notifications(request):
-    notifications = Notification.objects.all().order_by("-created_at")
+    notifications = Notification.objects.all().order_by("-created_at", "-pk")
     context = {"notifications": notifications}
     return render(request, "authentication/bildirimler.html", context)
 
@@ -45,8 +46,11 @@ def mark_notifications_as_read(request):
                 {"success": False, "message": "Bildirim kimliği geçersiz."}, status=400
             )
         keys.append(key)
-    Notification.objects.filter(id__in=keys, is_read=False).update(is_read=True)
-    return JsonResponse({"success": True, "message": "Bildirimler okundu olarak işaretlendi."})
+    updated = Notification.objects.filter(id__in=keys, is_read=False).update(is_read=True)
+    return JsonResponse({
+        "success": True, "message": "Bildirimler okundu olarak işaretlendi.",
+        "updated": updated, "unread_count": Notification.objects.filter(is_read=False).count(),
+    })
 
 
 @require_GET
@@ -58,7 +62,7 @@ def get_unread_notification_count(request):
 @require_GET
 def get_new_notifications(request):
     try:
-        new_notifications = Notification.objects.filter(is_read=False).order_by("-created_at")
+        new_notifications = Notification.objects.filter(is_read=False).order_by("-created_at", "-pk")
         notification_list = [
             {
                 "id": notif.id,
@@ -69,5 +73,5 @@ def get_new_notifications(request):
             for notif in new_notifications
         ]
         return JsonResponse({"success": True, "notifications": notification_list})
-    except Exception as e:
-        return JsonResponse({"success": False, "message": str(e)}, status=500)
+    except Exception:
+        return JsonResponse({"success": False, "message": "Bildirimler alınamadı."}, status=500)

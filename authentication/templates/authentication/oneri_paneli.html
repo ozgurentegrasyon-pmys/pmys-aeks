@@ -7,6 +7,7 @@
 <div class="container py-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h1 class="pm-sr-only">Öneriler</h1>
+        <button type="button" id="refresh-suggestions" class="pm-button btn btn-primary ms-auto">Önerileri güncelle</button>
     </div>
 
     <div id="suggestion-alerts"></div>
@@ -70,62 +71,54 @@
     </div>
 </div>
 
-<style>
-    .suggestion-item {
-        transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
-    }
-    .suggestion-item:hover {
-        transform: scale(1.01);
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1) !important;
-        cursor: pointer;
-    }
-</style>
+<script>
+const suggestions = document.getElementById("suggestions-container");
+const refreshSuggestions = document.getElementById("refresh-suggestions");
+const notices = document.getElementById("suggestion-alerts");
 
-<script>function showAlert(message, type = "success") {
-    const alertHtml = `\n            <div class="alert alert-${type} alert-dismissible fade show" role="alert">\n                ${message}\n                <button type="button" class="pm-close btn-close" data-bs-dismiss="alert" aria-label="Kapat"><svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#x"></use></svg></button>\n            </div>\n        `;
-    document.getElementById("suggestion-alerts").innerHTML = alertHtml;
+async function updateSuggestions(button, action) {
+    if (suggestions.getAttribute("aria-busy") === "true") return;
+    suggestions.setAttribute("aria-busy", "true");
+    button.disabled = true;
+    refreshSuggestions.disabled = true;
+    notices.replaceChildren();
+    const body = new URLSearchParams({action});
+    if (action === "dismiss") body.set("suggestion_id", button.dataset.suggestionId);
+    try {
+        const response = await fetch("{% url 'suggestions' %}", {method: "POST", body});
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || result.detail || "Öneriler güncellenemedi. Yeniden deneyin.");
+        }
+        if (action === "refresh") {
+            window.location.reload();
+            return;
+        }
+        button.closest(".suggestion-item").remove();
+        if (!suggestions.querySelector(".suggestion-item")) {
+            const empty = document.createElement("p");
+            empty.id = "no-suggestions-alert";
+            empty.className = "alert alert-info text-center";
+            empty.textContent = "Henüz öneri yok.";
+            suggestions.append(empty);
+        }
+    } catch (error) {
+        const alert = document.createElement("div");
+        alert.setAttribute("role", "alert");
+        alert.className = "alert alert-danger";
+        alert.textContent = error instanceof TypeError ? "Sunucuya ulaşılamadı. Yeniden deneyin." : error.message;
+        notices.append(alert);
+    } finally {
+        suggestions.removeAttribute("aria-busy");
+        button.disabled = false;
+        refreshSuggestions.disabled = false;
+    }
 }
 
-document.addEventListener("DOMContentLoaded", (() => {
-    document.querySelectorAll(".dismiss-btn").forEach((button => {
-        button.addEventListener("click", (function(event) {
-            event.stopPropagation();
-            const suggestionId = this.getAttribute("data-suggestion-id");
-            const itemElement = document.getElementById(`suggestion-item-${suggestionId}`);
-            this.innerHTML = `<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>`;
-            this.disabled = true;
-            const formData = new FormData;
-            formData.append("action", "dismiss");
-            formData.append("suggestion_id", suggestionId);
-            formData.append("csrfmiddlewaretoken", "{{ csrf_token }}");
-            fetch("{% url 'suggestions' %}", {
-                method: "POST",
-                body: formData
-            }).then((response => {
-                if (!response.ok) {
-                    throw new Error("Network response was not ok");
-                }
-                return response.json();
-            })).then((data => {
-                if (data.success) {
-                    itemElement.remove();
-                    showAlert(data.message);
-                    const remainingSuggestions = document.querySelectorAll(".suggestion-item").length;
-                    if (remainingSuggestions === 0) {
-                        const noSuggestionsHtml = `\n                                <div class="alert alert-info d-flex align-items-center justify-content-center p-4 rounded-3 shadow-sm border-0" role="alert" id="no-suggestions-alert">\n                                    <svg aria-hidden="true" focusable="false" class="pm-icon me-3 fs-3"><use href="/ui/ikonlar.svg#info"></use></svg>\n                                    <div>Henüz öneri yok.</div>\n                                </div>\n                            `;
-                        document.getElementById("suggestions-container").innerHTML = noSuggestionsHtml;
-                    }
-                } else {
-                    showAlert(data.message, "danger");
-                }
-            })).catch((error => {
-                console.error("Hata:", error);
-                showAlert("Bir hata oluştu: " + error.message, "danger");
-            })).finally((() => {
-                this.innerHTML = `<svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#x"></use></svg> Yoksay`;
-                this.disabled = false;
-            }));
-        }));
-    }));
-}));</script>
+refreshSuggestions.addEventListener("click", () => updateSuggestions(refreshSuggestions, "refresh"));
+suggestions.addEventListener("click", event => {
+    const button = event.target.closest(".dismiss-btn");
+    if (button) updateSuggestions(button, "dismiss");
+});
+</script>
 {% endblock %}

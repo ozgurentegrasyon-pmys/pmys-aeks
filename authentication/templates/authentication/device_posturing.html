@@ -1,6 +1,6 @@
 {% extends 'authentication/base.html' %}
 {% load static %}
-{% load custom_filters %} 
+{% load custom_filters %}
 
 {% block title %}İstemci Sağlığı ve Sorgulama{% endblock %}
 
@@ -22,7 +22,7 @@
                             <th>IP Adresi</th>
                             <th>MAC Adresi</th>
                             <th>Durum</th>
-                            <th>Son Görülme</th>
+                            <th>Son görülme</th>
                             <th class="text-center">Sorgu</th>
                         </tr>
                     </thead>
@@ -34,18 +34,20 @@
                             <td>{{ device.mac_address }}</td>
                             <td>
                                 {% if device.status == 'active' %}
-                                <span class="badge bg-success">{{ device.status }}</span>
+                                <span class="badge bg-success">{{ device.get_status_display }}</span>
                                 {% elif device.status == 'quarantined' %}
-                                <span class="badge bg-warning text-dark">{{ device.status }}</span>
+                                <span class="badge bg-warning text-dark">Karantinada</span>
                                 {% else %}
-                                <span class="badge bg-secondary">{{ device.status }}</span>
+                                <span class="badge bg-secondary">{{ device.get_status_display }}</span>
                                 {% endif %}
                             </td>
                             <td>{{ device.last_seen|date:"d.m.Y H:i:s" }}</td>
                             <td class="text-center">
+                                {% if device.pmys_device_id %}
                                 <button class="pm-button btn btn-primary btn-sm open-modal-btn" data-device-id="{{ device.id }}" data-device-name="{{ device.hostname }}">
                                     <svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#circle-help"></use></svg> Sorgu
                                 </button>
+                                {% else %}<span class="text-muted">Ajan bağlantısı yok</span>{% endif %}
                             </td>
                         </tr>
                         {% empty %}
@@ -60,13 +62,18 @@
     </div>
 
     <hr class="mt-5 mb-4">
-    <h3 class="mb-4 text-center text-secondary fw-bold">Sorgu Sonuçları</h3>
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <h3 class="mb-0">Sorgu sonuçları</h3>
+        <button class="pm-button btn btn-sm btn-outline-primary" type="button" id="refreshHistory">Sonuçları yenile</button>
+    </div>
+    <p id="deliveryStatus" role="status" aria-live="polite" hidden></p>
+    <div id="postureHistory">
     <div class="table-responsive">
         <table class="table pm-device-table table-striped table-hover">
             <thead class="bg-secondary text-white">
                 <tr>
                     <th>Cihaz</th>
-                    <th>Sorgu Türü</th>
+                    <th>Sorgu türü</th>
                     <th>Parametre</th>
                     <th>Zaman</th>
                     <th>Sonuç</th>
@@ -77,13 +84,23 @@
                 {% for result in posture_results %}
                 <tr>
                     <td>{{ result.device.hostname }}</td>
-                    <td>{{ result.query_type }}</td>
+                    <td>{{ result.query_label }}</td>
                     <td>{{ result.query_param|default_if_none:"-" }}</td>
                     <td>{{ result.timestamp|date:"d.m.Y H:i:s" }}</td>
                     <td>
-                        {{ result.result_data|format_posture_result }}
+                        {% if result.result_data.status == "installed" %}
+                            <strong class="text-success">Kurulu</strong>
+                            {% if result.result_data.data %}<div class="text-break">{{ result.result_data.data|linebreaksbr }}</div>{% endif %}
+                        {% elif result.result_data.status == "not_found" %}
+                            <span class="text-secondary">Paket bulunamadı.</span>
+                        {% elif result.result_data.status == "error" %}
+                            <strong class="text-danger">Sorgu tamamlanamadı.</strong>
+                            <div class="text-break">{{ result.result_data.message }}</div>
+                        {% else %}
+                            {{ result.result_data|format_posture_result }}
+                        {% endif %}
                         <details class="mt-2">
-                            <summary class="pm-button btn btn-sm btn-outline-info">Sorguyu İncele</summary>
+                            <summary class="pm-button btn btn-sm btn-outline-info">Ayrıntılar</summary>
                             <pre class="bg-light p-2 rounded">{{ result.result_data|json_prettify }}</pre>
                         </details>
                     </td>
@@ -110,11 +127,13 @@
     </nav>
     {% endif %}
 
-    <div class="modal fade" id="queryModal" tabindex="-1" aria-labelledby="queryModalLabel" aria-hidden="true">
+    </div>
+
+    <div class="modal" id="queryModal" tabindex="-1" aria-labelledby="queryModalLabel" aria-hidden="true">
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="queryModalLabel">Sorgu Gönder: <span id="modalDeviceName"></span></h5>
+                    <h5 class="modal-title" id="queryModalLabel">Cihaz sorgusu · <span id="modalDeviceName"></span></h5>
                     <button type="button" class="pm-close btn-close" data-bs-dismiss="modal" aria-label="Kapat"><svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#x"></use></svg></button>
                 </div>
                 <div class="modal-body">
@@ -122,7 +141,7 @@
                         <span class="form-label">Sorgu türleri</span>
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" value="firewall_check" id="firewall_check">
-                            <label class="form-check-label" for="firewall_check">Güvenlik Duvarı Sorgulama</label>
+                            <label class="form-check-label" for="firewall_check">Güvenlik duvarı</label>
                         </div>
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" value="version_check" id="version_check">
@@ -130,18 +149,18 @@
                         </div>
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" value="package_search" id="package_search">
-                            <label class="form-check-label" for="package_search">Paket/Uygulama Arama</label>
+                            <label class="form-check-label" for="package_search">Paket arama</label>
                         </div>
                     </div>
                     <div class="mb-3" id="queryParamContainer" style="display: none;">
-                        <label for="queryParam" class="form-label">Paket/Uygulama Adı</label>
-                        <input type="text" class="form-control" id="queryParam" placeholder="örn: firefox veya nginx">
+                        <label for="queryParam" class="form-label">Paket adı</label>
+                        <input type="text" class="form-control" id="queryParam" maxlength="200" placeholder="Ör. firefox">
                     </div>
-                    <div class="alert mt-3" id="statusMessage" style="display: none;"></div>
+                    <div class="alert mt-3" id="statusMessage" role="status" style="display: none;"></div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="pm-button btn btn-secondary" data-bs-dismiss="modal">Kapat</button>
-                    <button type="button" class="pm-button btn btn-primary" id="sendQueryBtn">Sorguyu Gönder</button>
+                    <button type="button" class="pm-button btn btn-primary" id="sendQueryBtn">Sorguyu gönder</button>
                 </div>
             </div>
         </div>
@@ -151,118 +170,176 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>document.addEventListener("DOMContentLoaded", (function() {
-    const csrfToken = document.querySelector('input[name="csrfmiddlewaretoken"]').value;
-    const queryModal = new bootstrap.Modal(document.getElementById("queryModal"));
-    const modalDeviceName = document.getElementById("modalDeviceName");
-    const queryParamContainer = document.getElementById("queryParamContainer");
-    const queryParamInput = document.getElementById("queryParam");
-    const sendQueryBtn = document.getElementById("sendQueryBtn");
-    const statusMessage = document.getElementById("statusMessage");
-    let selectedDeviceId = null;
-    function setButtonState(disabled, text, colorClass) {
-        sendQueryBtn.disabled = disabled;
-        sendQueryBtn.textContent = text;
-        sendQueryBtn.classList.remove("btn-primary", "btn-warning");
-        sendQueryBtn.classList.add(colorClass);
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const dialog = document.getElementById("queryModal");
+    const modal = bootstrap.Modal.getOrCreateInstance(dialog);
+    const checks = Array.from(dialog.querySelectorAll(".form-check-input"));
+    const packageBox = document.getElementById("package_search");
+    const parameter = document.getElementById("queryParam");
+    const send = document.getElementById("sendQueryBtn");
+    const feedback = document.getElementById("statusMessage");
+    const delivery = document.getElementById("deliveryStatus");
+    const refresh = document.getElementById("refreshHistory");
+    const history = document.getElementById("postureHistory");
+    const csrf = document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+    const pending = new Set();
+    let opener;
+    let timer;
+    let checksLeft = 0;
+    let checking = false;
+    let sending = false;
+    let refreshNeeded = false;
+
+    function message(text, tone) {
+        feedback.textContent = text;
+        feedback.className = "alert mt-3 alert-" + tone;
+        feedback.style.display = "block";
     }
-    document.querySelectorAll(".open-modal-btn").forEach((button => {
-        button.addEventListener("click", (function() {
-            selectedDeviceId = this.getAttribute("data-device-id");
-            const deviceName = this.getAttribute("data-device-name");
-            modalDeviceName.textContent = deviceName;
-            queryModal.show();
-            statusMessage.style.display = "none";
-            setButtonState(false, "Sorguyu Gönder", "btn-primary");
-        }));
-    }));
-    document.querySelectorAll(".form-check-input").forEach((checkbox => {
-        checkbox.addEventListener("change", (function() {
-            const packageSearchCheckbox = document.getElementById("package_search");
-            if (packageSearchCheckbox.checked) {
-                queryParamContainer.style.display = "block";
-            } else {
-                queryParamContainer.style.display = "none";
-                queryParamInput.value = "";
+    function notice(text) {
+        delivery.textContent = text;
+        delivery.hidden = !text;
+    }
+    function packageField() {
+        document.getElementById("queryParamContainer").style.display = packageBox.checked ? "block" : "none";
+        if (!packageBox.checked) parameter.value = "";
+    }
+    async function request(url, options = {}) {
+        const response = await fetch(url, { ...options, signal: AbortSignal.timeout(20000), cache: "no-store" });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data) {
+            throw new Error(data?.message || data?.detail || "Sunucudan yanıt alınamadı.");
+        }
+        return data;
+    }
+    async function loadHistory(firstPage) {
+        const url = new URL(location.href);
+        if (firstPage) url.searchParams.delete("page");
+        const response = await fetch(url, { signal: AbortSignal.timeout(20000), cache: "no-store" });
+        if (!response.ok) throw new Error();
+        const next = new DOMParser().parseFromString(await response.text(), "text/html");
+        const contents = next.getElementById("postureHistory");
+        if (!contents) throw new Error();
+        history.replaceChildren(...contents.childNodes);
+        if (firstPage) window.history.replaceState(null, "", url);
+    }
+    async function checkDelivery(manual = false) {
+        if (checking) return;
+        checking = true;
+        refresh.disabled = true;
+        clearTimeout(timer);
+        try {
+            if (pending.size) {
+                const url = new URL(location.href);
+                for (const key of Array.from(pending).slice(0, 100)) url.searchParams.append("task", key);
+                const data = await request(url);
+                for (const key of data.completed) {
+                    if (pending.delete(key)) refreshNeeded = true;
+                }
             }
-        }));
-    }));
-    sendQueryBtn.addEventListener("click", (async function() {
-        const selectedQueries = [];
-        const checkboxes = document.querySelectorAll(".form-check-input:checked");
-        checkboxes.forEach((checkbox => {
-            selectedQueries.push(checkbox.value);
-        }));
-        if (selectedQueries.length === 0) {
-            displayMessage("Lütfen en az bir sorgu türü seçin.", "alert-danger");
+            if (refreshNeeded || manual) {
+                await loadHistory(refreshNeeded);
+                refreshNeeded = false;
+            }
+            notice(pending.size ? pending.size + " sorgu için yanıt bekleniyor." : "Sorgu sonuçları güncellendi.");
+        } catch {
+            notice("Sonuçlar alınamadı. Yeniden deneyin.");
+        } finally {
+            refresh.disabled = false;
+            checking = false;
+            if (pending.size || refreshNeeded) {
+                if (checksLeft-- > 0) timer = setTimeout(() => checkDelivery(), 2500);
+                else notice("Sonuçlar henüz alınamadı. Daha sonra sonuçları yenileyin.");
+            }
+        }
+    }
+    refresh.addEventListener("click", () => {
+        checksLeft = 24;
+        checkDelivery(true);
+    });
+    packageBox.addEventListener("change", packageField);
+    dialog.addEventListener("hide.bs.modal", event => {
+        if (sending) event.preventDefault();
+    });
+    dialog.addEventListener("hidden.bs.modal", () => opener?.focus());
+    for (const button of document.querySelectorAll(".open-modal-btn")) {
+        button.addEventListener("click", () => {
+            opener = button;
+            document.getElementById("modalDeviceName").textContent = button.dataset.deviceName;
+            for (const input of checks) input.checked = false;
+            packageField();
+            feedback.style.display = "none";
+            modal.show(button);
+        });
+    }
+    send.addEventListener("click", async () => {
+        if (sending) return;
+        const selected = checks.filter(input => input.checked);
+        if (!selected.length) {
+            message("En az bir sorgu türü seçin.", "danger");
             return;
         }
-        let queryParam = null;
-        if (selectedQueries.includes("package_search")) {
-            queryParam = queryParamInput.value.trim();
-            if (!queryParam) {
-                displayMessage("Lütfen paket/uygulama adı girin.", "alert-danger");
-                return;
-            }
+        const name = parameter.value.trim();
+        if (packageBox.checked && !/^[a-zA-Z0-9][a-zA-Z0-9.+:*-]{0,199}$/.test(name)) {
+            message("Geçerli bir paket adı girin.", "danger");
+            parameter.focus();
+            return;
         }
-        setButtonState(true, "Sorgu Gönderiliyor...", "btn-warning");
-        displayMessage("Sorgular gönderiliyor...", "alert-info");
-        try {
-            const fetchPromises = selectedQueries.map((queryType => fetch("/api/send-query-to-agent/", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-CSRFToken": csrfToken
-                },
-                body: JSON.stringify({
-                    device_id: selectedDeviceId,
-                    query_type: queryType,
-                    query_param: queryParam
-                })
-            })));
-            const responses = await Promise.all(fetchPromises);
-            const allSuccess = responses.every((response => response.ok));
-            if (!allSuccess) {
-                throw new Error("Bir veya daha fazla sorgu başarısız oldu.");
-            }
-            displayMessage("Sorgu başarıyla gönderildi.", "alert-success");
-            setTimeout((() => {
-                location.reload();
-            }), 2e3);
-        } catch (error) {
-            console.error("İletişim hatası:", error);
-            displayMessage(`Hata: ${error.message}. Cihaz çevrimdışı olabilir.`, "alert-danger");
-        } finally {
-            setButtonState(false, "Sorguyu Gönder", "btn-primary");
-        }
-    }));
-    function displayMessage(message, type) {
-        statusMessage.textContent = message;
-        statusMessage.className = `alert mt-3 ${type}`;
-        statusMessage.style.display = "block";
-    }
-    document.querySelectorAll(".delete-btn").forEach((button => {
-        button.addEventListener("click", (function() {
-            const resultId = this.getAttribute("data-result-id");
-            if (confirm("Bu sorgu sonucunu silmek istediğinizden emin misiniz?")) {
-                fetch(`/api/posture-results/delete/${resultId}/`, {
-                    method: "DELETE",
-                    headers: {
-                        "X-CSRFToken": csrfToken
-                    }
-                }).then((response => {
-                    if (!response.ok) {
-                        throw new Error("Silme işlemi başarısız oldu.");
-                    }
-                    return response.json();
-                })).then((data => {
-                    alert(data.message);
-                    location.reload();
-                })).catch((error => {
-                    alert("Hata: " + error.message);
-                }));
+        sending = true;
+        const controls = dialog.querySelectorAll("input,button");
+        controls.forEach(element => element.disabled = true);
+        message("Sorgular gönderiliyor…", "info");
+        const failures = [];
+        await Promise.all(selected.map(async input => {
+            try {
+                const data = await request("/api/send-query-to-agent/", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
+                    body: JSON.stringify({
+                        device_id: opener.dataset.deviceId,
+                        query_type: input.value,
+                        query_param: input === packageBox ? name : null,
+                    }),
+                });
+                if (!data.task_id) throw new Error("Görev numarası alınamadı.");
+                pending.add(data.task_id);
+                input.checked = false;
+            } catch (error) {
+                const reason = error.name === "Error" ? error.message : "Görev durumu doğrulanamadı.";
+                failures.push(input.labels[0].textContent + " · " + reason);
             }
         }));
-    }));
-}));</script>
+        controls.forEach(element => element.disabled = false);
+        sending = false;
+        packageField();
+        if (selected.length > failures.length) {
+            checksLeft = 24;
+            notice(pending.size + " sorgu için yanıt bekleniyor.");
+            checkDelivery();
+        }
+        if (failures.length) {
+            const hint = selected.length > failures.length ? "Gönderilemeyen sorgular seçili kaldı. " : "";
+            message(hint + failures.join(" "), "danger");
+        } else {
+            modal.hide();
+        }
+    });
+    history.addEventListener("click", async event => {
+        const button = event.target.closest(".delete-btn");
+        if (!button || button.disabled || !confirm("Bu sorgu sonucu silinsin mi?")) return;
+        button.disabled = true;
+        try {
+            const response = await request(`/api/posture-results/delete/${button.dataset.resultId}/`, {
+                method: "DELETE", headers: { "X-CSRFToken": csrf }
+            });
+            button.closest("tr").remove();
+            await loadHistory(false);
+            notice(response.message);
+        } catch (error) {
+            notice(button.isConnected ? "Sorgu sonucu silinemedi. Yeniden deneyin." : "Sonuç silindi. Listeyi yenileyin.");
+            button.disabled = false;
+        }
+    });
+});
+</script>
 {% endblock %}

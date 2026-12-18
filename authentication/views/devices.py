@@ -1,9 +1,11 @@
+import ipaddress
 import logging
 import re
 
 from django.contrib import messages
 from django.db import DatabaseError, connection, transaction
-from django.db.models import Q
+from django.db.models import CharField, Func, Q, TextField, Value
+from django.db.models.functions import Cast, Concat, Lower
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -13,30 +15,85 @@ from pmys_integration.radius import ROLE_GROUPS, clear_device_role, set_device_r
 from authentication.models.base import User
 from authentication.utils import log_action
 
+from .freeradius_utils import remove_ca_certificate_from_freeradius
+
 logger = logging.getLogger(__name__)
 
 
-def device_list_view(request):
-    query = request.GET.get("q")
-    if query:
-        devices = User.objects.filter(
-            Q(hostname__icontains=query)
-            | Q(ip_address__icontains=query)
-            | Q(mac_address__icontains=query)
-            | Q(device_unique_id__icontains=query)
-        ).order_by("hostname")
+def filter_devices(queryset, query):
+    devices = queryset.order_by("hostname", "pk")
+    if not query:
+        return devices
+    source = "ÇçĞğİIıÖöŞşÜüÂâÎîÛû"
+    target = "ccggiiioossuuaaiiuu"
+    translation = str.maketrans(source, target)
+
+    def fold(value):
+        return str(value or "").translate(translation).lower()
+
+    values = Concat(
+        "hostname",
+        Value(" "),
+        "ip_address",
+        Value(" "),
+        "mac_address",
+        Value(" "),
+        "device_unique_id",
+        Value(" "),
+        Cast("pmys_device_id", CharField()),
+        output_field=TextField(),
+    )
+    if connection.vendor == "sqlite":
+        connection.ensure_connection()
+        connection.connection.create_function("aeks_fold", 1, fold)
+        folded = Func(values, function="aeks_fold", output_field=TextField())
     else:
-        devices = User.objects.all().order_by("hostname")
+        folded = Lower(
+            Func(
+                values, Value(source), Value(target), function="TRANSLATE", output_field=TextField()
+            )
+        )
+    devices = devices.alias(search_text=folded)
+    for term in fold(query).split():
+        match = Q(search_text__contains=term)
+        if re.fullmatch(r"[0-9a-f:-]+", term):
+            compact = term.replace("-", "").replace(":", "")
+            if len(compact) == 12:
+                term = ":".join(compact[i : i + 2] for i in range(0, 12, 2))
+            match |= Q(mac_address__icontains=term.replace("-", ":")) | Q(
+                mac_address__icontains=term.replace(":", "-")
+            )
+        if term.isascii() and term.isdecimal() and len(term) < 19:
+            match |= Q(pk=int(term))
+        devices = devices.filter(match)
+    return devices
+
+
+def device_locked(device):
+    return (
+        device.status in {"quarantined", "revoked_cert", "threat_detected", "integrity_compromised"}
+        or device.certificate_revocation_status != "valid"
+    )
+
+
+def clear_group(mac):
+    colon = mac.replace("-", ":")
+    RadUserGroup.objects.filter(
+        Q(username__iexact=colon) | Q(username__iexact=colon.replace(":", "-"))
+    ).delete()
+
+
+def device_list_view(request):
+    query = request.GET.get("q", "").strip()
+    devices = filter_devices(User.objects.all(), query)
     saved = request.GET.get("saved")
     if saved in ("created", "updated"):
-        messages.success(
-            request, "Cihaz eklendi." if saved == "created" else "Cihaz güncellendi."
-        )
+        messages.success(request, "Cihaz eklendi." if saved == "created" else "Cihaz güncellendi.")
         if request.GET.get("shared_ip") == "1":
             messages.warning(request, "Aynı IP adresi başka bir cihazda da kayıtlı.")
-    return render(
-        request, "authentication/device_list.html", {"devices": devices, "query": query}
-    )
+    elif saved == "deleted":
+        messages.success(request, "Cihaz silindi.")
+    return render(request, "authentication/device_list.html", {"devices": devices, "query": query})
 
 
 def device_create_view(request):
@@ -54,16 +111,13 @@ def device_form(request, device_id=None):
         context = {
             "device": device,
             "values": device,
-            "display_mac_address": device.mac_address.replace(":", "-")
-            if editing
-            else "",
+            "display_mac_address": device.mac_address.replace(":", "-") if editing else "",
         }
         return render(request, "authentication/device_form.html", context)
 
     data = request.POST
     json_response = (
-        request.get_preferred_type(["text/html", "application/json"])
-        == "application/json"
+        request.get_preferred_type(["text/html", "application/json"]) == "application/json"
     )
 
     def invalid(message, status=422):
@@ -85,6 +139,13 @@ def device_form(request, device_id=None):
         return invalid("Cihaz adı, IP adresi, MAC adresi ve rol zorunludur.")
     if role_value not in {str(role) for role in ROLE_GROUPS}:
         return invalid("Geçerli bir cihaz rolü seçin.")
+    if ip_address != "Bilinmiyor" or not editing or device.ip_address != ip_address:
+        try:
+            ip_address = str(ipaddress.ip_address(ip_address))
+        except ValueError:
+            return invalid("Geçerli bir IP adresi girin.")
+        if len(ip_address) > 50 or "%" in ip_address:
+            return invalid("Geçerli bir IP adresi girin.")
     if not re.fullmatch(
         r"(?:[0-9A-Fa-f]{12}|[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2})",
         mac,
@@ -96,12 +157,14 @@ def device_form(request, device_id=None):
     try:
         with transaction.atomic():
             if editing:
-                device = get_object_or_404(
-                    User.objects.select_for_update(), pk=device_id
-                )
-            existing = (
-                User.objects.exclude(pk=device_id) if editing else User.objects.all()
-            )
+                device = get_object_or_404(User.objects.select_for_update(), pk=device_id)
+                if "expected_role" in data and data["expected_role"] != str(device.role):
+                    return invalid("Cihazın rolü değişti. Formu yeniden açın.", 409)
+                if device_locked(device) and role != 5:
+                    return invalid(
+                        "Cihazın güvenlik kısıtlaması kaldırılmadan bu rol atanamaz.", 409
+                    )
+            existing = User.objects.exclude(pk=device_id) if editing else User.objects.all()
             if existing.filter(
                 Q(mac_address__iexact=mac_address)
                 | Q(mac_address__iexact=mac_address.replace(":", "-"))
@@ -141,9 +204,9 @@ def device_form(request, device_id=None):
             else:
                 device = User.objects.create(**fields)
             set_device_role(mac_address, role)
-            RadUserGroup.objects.filter(
-                username__iexact=old_mac or mac_address
-            ).delete()
+            if old_mac and old_mac != mac_address:
+                clear_group(old_mac)
+            clear_group(mac_address)
             group = ROLE_GROUPS[role]
             log_action(
                 user=request.user,
@@ -162,9 +225,7 @@ def device_form(request, device_id=None):
         try:
             log_action(
                 user=request.user,
-                action_type="Hata (Cihaz Düzenleme)"
-                if editing
-                else "Hata (Cihaz Oluşturma)",
+                action_type="Hata (Cihaz Düzenleme)" if editing else "Hata (Cihaz Oluşturma)",
                 message=f"'{hostname}' cihazı kaydedilemedi.",
             )
         except DatabaseError:
@@ -178,41 +239,47 @@ def device_form(request, device_id=None):
             location += "&shared_ip=1"
         return JsonResponse({"redirect": location})
     if shared_ip:
-        messages.warning(
-            request, f"IP adresi ({ip_address}) başka bir cihazda da kayıtlı."
-        )
+        messages.warning(request, f"IP adresi ({ip_address}) başka bir cihazda da kayıtlı.")
     action = "güncellendi" if editing else "eklendi"
     messages.success(request, f'Cihaz "{hostname}" {action}. Erişim grubu: {group}.')
     return redirect("device_list")
 
 
 def device_delete_view(request, device_id):
-    device = get_object_or_404(User, id=device_id)
-    if request.method == "POST":
-        try:
-            device_info = f"'{device.hostname}' ({device.mac_address})"
-            radius_username_to_delete = device.mac_address
+    wants_json = request.get_preferred_type(["text/html", "application/json"]) == "application/json"
+
+    def failed(message, status):
+        if wants_json:
+            return JsonResponse({"error": message}, status=status)
+        messages.error(request, message)
+        return redirect("device_list")
+
+    if request.method != "POST":
+        return failed("Silme işlemi için POST isteği gerekiyor.", 405)
+    try:
+        with transaction.atomic():
+            device = User.objects.select_for_update().filter(pk=device_id).first()
+            if not device:
+                return failed("Cihaz artık kayıtlı değil.", 404)
+            name, mac = device.hostname, device.mac_address
+            certificate_id = device.device_unique_id if device.ca_certificate_pem else None
+            clear_device_role(mac)
+            clear_group(mac)
             device.delete()
-            clear_device_role(radius_username_to_delete)
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "DELETE FROM radusergroup WHERE username = %s",
-                    [radius_username_to_delete],
-                )
-            messages.success(request, f"Cihaz {device_info} başarıyla silindi.")
             log_action(
                 user=request.user,
                 action_type="Cihaz Silindi",
-                message=f"Yönetici tarafından {device_info} cihazı sistemden kalıcı olarak silindi.",
+                message=f"{name} ({mac}) silindi.",
             )
-        except Exception as e:
-            messages.error(request, f"Cihaz silinirken bir hata oluştu: {e}")
-            logger.error(f"[ERROR] Device deletion failed: {e}")
-            log_action(
-                user=request.user,
-                action_type="Hata (Cihaz Silme)",
-                message=f"Yönetici '{request.user.username}', '{device.hostname}' cihazını silerken bir hata oluştu: {str(e)}",
-            )
-        return redirect("device_list")
-    messages.error(request, "Silme işlemi POST isteği ile yapılmalıdır.")
+            if certificate_id:
+                removed, _ = remove_ca_certificate_from_freeradius(certificate_id)
+                if not removed:
+                    transaction.set_rollback(True)
+                    return failed("RADIUS sertifikası kaldırılamadı. Cihaz silinmedi.", 503)
+    except Exception:
+        logger.exception("Cihaz silinemedi")
+        return failed("Cihaz silinemedi. Yeniden deneyin.", 500)
+    if wants_json:
+        return JsonResponse({"redirect": reverse("device_list") + "?saved=deleted"})
+    messages.success(request, "Cihaz silindi.")
     return redirect("device_list")

@@ -6,21 +6,25 @@
     <div class="row justify-content-center">
         <div class="col-12 col-lg-8">
             <h1 class="pm-sr-only">Bildirimler</h1>
+            <div class="alert alert-warning" role="alert" id="notification-error" hidden>
+                Bildirimler okundu olarak işaretlenemedi.
+                <button type="button" class="pm-button btn btn-outline-secondary btn-sm" id="retry-notifications">Yeniden dene</button>
+            </div>
 
             <div class="list-group list-group-flush">
                 {% if notifications %}
                     {% for notification in notifications %}
                         <div class="pm-card card mb-3 border-0 rounded-3 shadow-sm notification-card {% if not notification.is_read %}notification-unread{% endif %}" data-id="{{ notification.id }}">
-                            <div class="card-body d-flex align-items-start p-4 
+                            <div class="card-body d-flex align-items-start p-4
                                 {% if notification.type == 'threat_detected' %}bg-danger-subtle
                                 {% elif notification.type == 'new_device' %}bg-info-subtle
                                 {% elif notification.type == 'device_approved' %}bg-success-subtle
                                 {% elif notification.type == 'device_denied' %}bg-warning-subtle
                                 {% elif notification.type == 'new_suggestion' %}bg-primary-subtle
                                 {% else %}bg-secondary-subtle{% endif %}">
-                                
+
                                 <div class="flex-shrink-0 me-3">
-                                    <span class="fs-3 
+                                    <span class="fs-3
                                     {% if notification.type == 'threat_detected' %}text-danger
                                     {% elif notification.type == 'new_device' %}text-info
                                     {% elif notification.type == 'device_approved' %}text-success
@@ -76,34 +80,29 @@
     }
 </style>
 
-<script>document.addEventListener("DOMContentLoaded", (function() {
-    const unreadNotifications = document.querySelectorAll(".notification-unread");
-    const notificationIds = Array.from(unreadNotifications).map((card => card.dataset.id));
-    if (notificationIds.length > 0) {
-        setTimeout((() => {
-            fetch("/notifications/mark_as_read/", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-CSRFToken": "{{ csrf_token }}"
-                },
-                body: JSON.stringify({
-                    notification_ids: notificationIds
-                })
-            }).then((response => response.json())).then((data => {
-                if (data.success) {
-                    unreadNotifications.forEach((card => {
-                        const badge = card.querySelector(".badge.bg-danger");
-                        if (badge) {
-                            badge.remove();
-                        }
-                        card.classList.remove("notification-unread");
-                    }));
-                } else {
-                    console.error("Failed to mark notifications as read:", data.message);
-                }
-            })).catch((error => console.error("Error:", error)));
-        }), 5e3);
+<script>
+const unreadCards = [...document.querySelectorAll(".notification-unread")];
+const notificationError = document.getElementById("notification-error");
+
+async function markRead() {
+    notificationError.hidden = true;
+    try {
+        const response = await fetch("{% url 'mark_notifications_as_read' %}", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({notification_ids: unreadCards.map(card => card.dataset.id)})
+        });
+        if (!response.ok || !(await response.json()).success) throw new Error();
+        for (const card of unreadCards) {
+            card.querySelector(".badge.bg-danger")?.remove();
+            card.classList.remove("notification-unread");
+        }
+    } catch {
+        notificationError.hidden = false;
     }
-}));</script>
+}
+
+document.getElementById("retry-notifications").addEventListener("click", markRead);
+if (unreadCards.length) window.setTimeout(markRead, 5000);
+</script>
 {% endblock %}

@@ -1,196 +1,89 @@
+from django.db import transaction
+from django.shortcuts import render
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
-from rest_framework import status
-from authentication.models.admin_info import AdminUserInfo
-from django.shortcuts import render
+
+from authentication.models.admin_info import AdminUserInfo, ScreenLock
 from authentication.utils import log_action
 from authentication.views.network_settings import public_network_settings
-from django.views.decorators.cache import never_cache
-import logging
-
-logger = logging.getLogger(__name__)
 
 
 @never_cache
 @api_view(["GET"])
 def get_admin_info(request):
-    try:
-        admin_info, created = AdminUserInfo.objects.get_or_create(
-            pk=1, defaults={"username": "Admin"}
-        )
-        return Response(
-            {
-                "username": admin_info.username,
-                "has_password": admin_info.has_password(),
-                **public_network_settings(admin_info),
-            },
-            status=status.HTTP_200_OK,
-        )
-    except Exception as e:
-        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    admin = AdminUserInfo.objects.filter(pk=1).first() or AdminUserInfo(pk=1)
+    return Response({
+        "username": admin.username,
+        "has_password": admin.has_password(),
+        "can_manage": request.headers.get("X-PMYS-Administrator") == "1",
+        **public_network_settings(admin),
+    })
+
+
+def check_current(request, admin):
+    if not admin.has_password():
+        return
+    current = request.data.get("current_password")
+    if not isinstance(current, str) or not current or len(current) > 1024:
+        return Response({"error": "Mevcut kilit parolasını girin."}, status=400)
+    if not admin.check_password(current):
+        log_action(request.user, "Ayar değişikliği reddedildi", "Kilit parolası doğrulanamadı.")
+        return Response({"error": "Mevcut kilit parolası yanlış."}, status=401)
 
 
 @api_view(["POST"])
+@transaction.atomic
 def update_admin_username(request):
-    try:
-        new_username = request.data.get("new_username")
-        if not new_username:
-            log_action(
-                user=request.user,
-                action_type="Hata (Kullanıcı Adı Güncelleme)",
-                message=f"Yönetici {request.user.username}, kullanıcı adını boş bırakarak güncellemeye çalıştı.",
-            )
-            return Response(
-                {"error": "Yeni kullanıcı adı boş olamaz."}, status=status.HTTP_400_BAD_REQUEST
-            )
-        admin_info, created = AdminUserInfo.objects.get_or_create(pk=1)
-        old_username = admin_info.username
-        if admin_info.has_password():
-            current_password = request.data.get("current_password")
-            if current_password:
-                if not admin_info.check_password(current_password):
-                    log_action(
-                        user=request.user,
-                        action_type="Hata (Kullanıcı Adı Güncelleme)",
-                        message=f"Yönetici {request.user.username}, yanlış şifreyle kullanıcı adını güncellemeye çalıştı.",
-                    )
-                    return Response(
-                        {"error": "Mevcut şifre yanlış."}, status=status.HTTP_401_UNAUTHORIZED
-                    )
-        if AdminUserInfo.objects.exclude(id=admin_info.id).filter(username=new_username).exists():
-            log_action(
-                user=request.user,
-                action_type="Hata (Kullanıcı Adı Güncelleme)",
-                message=f"Yönetici {request.user.username}, zaten kullanılan bir kullanıcı adını ({new_username}) ayarlamaya çalıştı.",
-            )
-            return Response(
-                {"error": "Bu kullanıcı adı zaten kullanılıyor."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        admin_info.username = new_username
-        admin_info.save(update_fields=["username"])
-        log_action(
-            user=request.user,
-            action_type="Kullanıcı Adı Güncelleme",
-            message=f"Yönetici {request.user.username}, admin kullanıcı adını '{old_username}'den '{new_username}'e güncelledi.",
-        )
-        return Response(
-            {"message": "Kullanıcı adı başarıyla güncellendi."}, status=status.HTTP_200_OK
-        )
-    except Exception as e:
-        log_action(
-            user=request.user,
-            action_type="Hata (Kullanıcı Adı Güncelleme)",
-            message=f"Yönetici {request.user.username}, admin kullanıcı adını güncellerken bir hata oluştu: {str(e)}",
-        )
-        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    value = request.data.get("new_username") if isinstance(request.data, dict) else None
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 100 or not value.isprintable():
+        return Response({"error": "1 ile 100 karakter arasında geçerli bir ad girin."}, status=400)
+    value = value.strip()
+    if AdminUserInfo.objects.exclude(pk=1).filter(username=value).exists():
+        return Response({"error": "Bu ad kullanılıyor."}, status=409)
+    admin, _ = AdminUserInfo.objects.select_for_update().get_or_create(pk=1)
+    denied = check_current(request, admin)
+    if denied is not None:
+        return denied
+    if admin.username != value:
+        admin.username = value
+        admin.save(update_fields=["username"])
+        log_action(request.user, "Yönetici adı değiştirildi", "AEKS yönetici adı güncellendi.")
+    return Response({"message": "Yönetici adı kaydedildi.", "username": admin.username})
 
 
 @api_view(["POST"])
+@transaction.atomic
 def set_admin_password(request):
-    try:
-        new_password = request.data.get("new_password")
-        admin_info, created = AdminUserInfo.objects.get_or_create(pk=1)
-        if admin_info.has_password():
-            current_password = request.data.get("current_password")
-            if not current_password:
-                log_action(
-                    user=request.user,
-                    action_type="Hata (Şifre Güncelleme)",
-                    message=f"Yönetici {request.user.username}, mevcut şifreyi girmeden şifre değiştirmeye çalıştı.",
-                )
-                return Response(
-                    {"error": "Şifreyi değiştirmek için mevcut şifrenizi girmeniz gerekiyor."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            if not admin_info.check_password(current_password):
-                log_action(
-                    user=request.user,
-                    action_type="Hata (Şifre Güncelleme)",
-                    message=f"Yönetici {request.user.username}, yanlış mevcut şifreyle şifresini değiştirmeye çalıştı.",
-                )
-                return Response(
-                    {"error": "Mevcut şifre yanlış."}, status=status.HTTP_401_UNAUTHORIZED
-                )
-        if not new_password:
-            log_action(
-                user=request.user,
-                action_type="Hata (Şifre Güncelleme)",
-                message=f"Yönetici {request.user.username}, yeni şifreyi boş bırakarak ayarlamaya çalıştı.",
-            )
-            return Response({"error": "Yeni şifre boş olamaz."}, status=status.HTTP_400_BAD_REQUEST)
-        action_message = (
-            "Admin şifresi başarıyla ayarlandı."
-            if created or not admin_info.has_password()
-            else "Admin şifresi başarıyla güncellendi."
-        )
-        action_type = (
-            "Şifre Ayarlandı" if created or not admin_info.has_password() else "Şifre Güncellendi"
-        )
-        admin_info.set_password(new_password)
-        log_action(
-            user=request.user,
-            action_type=action_type,
-            message=f"Yönetici {request.user.username}, {action_message.lower()}",
-        )
-        return Response(
-            {"message": "Şifre başarıyla ayarlandı/güncellendi."}, status=status.HTTP_200_OK
-        )
-    except Exception as e:
-        log_action(
-            user=request.user,
-            action_type="Hata (Şifre Güncelleme)",
-            message=f"Yönetici {request.user.username}, şifreyi ayarlarken/değiştirirken bir hata oluştu: {str(e)}",
-        )
-        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    new = request.data.get("new_password") if isinstance(request.data, dict) else None
+    if not isinstance(new, str) or not new.strip() or len(new) > 1024:
+        return Response({"error": "Geçerli bir kilit parolası girin."}, status=400)
+    admin, _ = AdminUserInfo.objects.select_for_update().get_or_create(pk=1)
+    denied = check_current(request, admin)
+    if denied is not None:
+        return denied
+    admin.set_password(new)
+    log_action(request.user, "Kilit parolası değiştirildi", "AEKS ekran kilidi parolası kaydedildi.")
+    return Response({"message": "Kilit parolası kaydedildi.", "has_password": True})
 
 
 @api_view(["POST"])
+@transaction.atomic
 def remove_admin_password(request):
-    try:
-        admin_info, created = AdminUserInfo.objects.get_or_create(pk=1)
-        if not admin_info.has_password():
-            log_action(
-                user=request.user,
-                action_type="Hata (Şifre Kaldırma)",
-                message=f"Yönetici {request.user.username}, zaten şifresi olmayan bir hesaptan şifre kaldırmaya çalıştı.",
-            )
-            return Response(
-                {"message": "Zaten ayarlanmış bir şifre yok."}, status=status.HTTP_200_OK
-            )
-        current_password = request.data.get("current_password")
-        if not current_password:
-            log_action(
-                user=request.user,
-                action_type="Hata (Şifre Kaldırma)",
-                message=f"Yönetici {request.user.username}, şifreyi girmeden kaldırmaya çalıştı.",
-            )
-            return Response(
-                {"error": "Şifreyi kaldırmak için mevcut şifrenizi girmeniz gerekiyor."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if not admin_info.check_password(current_password):
-            log_action(
-                user=request.user,
-                action_type="Hata (Şifre Kaldırma)",
-                message=f"Yönetici {request.user.username}, yanlış şifreyle şifreyi kaldırmaya çalıştı.",
-            )
-            return Response({"error": "Mevcut şifre yanlış."}, status=status.HTTP_401_UNAUTHORIZED)
-        admin_info.remove_password()
-        log_action(
-            user=request.user,
-            action_type="Şifre Kaldırıldı",
-            message=f"Yönetici {request.user.username}, admin şifresini başarıyla kaldırdı.",
-        )
-        return Response({"message": "Şifre başarıyla kaldırıldı."}, status=status.HTTP_200_OK)
-    except Exception as e:
-        log_action(
-            user=request.user,
-            action_type="Hata (Şifre Kaldırma)",
-            message=f"Yönetici {request.user.username}, şifreyi kaldırırken bir hata oluştu: {str(e)}",
-        )
-        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    if not isinstance(request.data, dict):
+        return Response({"error": "Geçersiz istek."}, status=400)
+    admin = AdminUserInfo.objects.select_for_update().filter(pk=1).first()
+    if admin and admin.has_password():
+        denied = check_current(request, admin)
+        if denied is not None:
+            return denied
+        admin.remove_password()
+        ScreenLock.objects.all().delete()
+        log_action(request.user, "Kilit parolası kaldırıldı", "AEKS ekran kilidi parolası kaldırıldı.")
+    return Response({"message": "Kilit parolası kaldırıldı.", "has_password": False})
 
 
+@require_GET
 def profile_page(request):
     return render(request, "authentication/profile_and_ayarlar.html")

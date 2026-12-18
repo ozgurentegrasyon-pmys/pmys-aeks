@@ -7,7 +7,7 @@
 {% block content %}
 <div class="container mt-4">
     <h1 class="pm-sr-only">Bütünlük denetimi</h1>
-    
+
     <div class="search-bar my-4">
         <form action="" method="get" class="d-flex justify-content-center">
             <div class="input-group" style="max-width: 600px;">
@@ -30,19 +30,19 @@
                 <div class="card-body">
                     <h5 class="card-title d-flex align-items-center">
                         <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-primary"><use href="/ui/ikonlar.svg#monitor"></use></svg>
-                        {{ record.hostname|default:"Bilinmiyor" }}
+                        {% firstof record.hostname record.user.hostname "Bilinmiyor" %}
                     </h5>
                     <p class="card-text mb-1">
                         <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-secondary"><use href="/ui/ikonlar.svg#network"></use></svg>
-                        <strong>IP Adresi:</strong> {{ record.ip_address|default:"Bilinmiyor" }}
+                        <strong>IP Adresi:</strong> {% firstof record.ip_address record.user.ip_address "Bilinmiyor" %}
                     </p>
                     <p class="card-text mb-1">
                         <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-secondary"><use href="/ui/ikonlar.svg#fingerprint"></use></svg>
-                        <strong>MAC Adresi:</strong> {{ record.mac_address }}
+                        <strong>MAC Adresi:</strong> {% firstof record.mac_address record.user.mac_address "Bilinmiyor" %}
                     </p>
                     <p class="card-text mb-1 small text-muted">
                         <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-secondary"><use href="/ui/ikonlar.svg#fingerprint"></use></svg>
-                        <strong>Bütünlük özeti:</strong> {{ record.integrity_hash|truncatechars:40 }}
+                        <strong>Bütünlük özeti:</strong> {{ record.integrity_hash|default:"—"|truncatechars:40 }}
                     </p>
                     <p class="card-text mb-1">
                         <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-secondary"><use href="/ui/ikonlar.svg#clock"></use></svg>
@@ -119,71 +119,41 @@
     {% endif %}
 </div>
 
-<script>document.addEventListener("DOMContentLoaded", (function() {
-    document.querySelectorAll(".resolve-btn").forEach((button => {
-        button.addEventListener("click", (function() {
-            const threatId = this.getAttribute("data-threat-id");
-            if (confirm("Bu tehdidi çözüldü olarak işaretlemek istediğinizden emin misiniz? Bu işlem, cihazın bütünlük hash değerini en son bildirilen hash ile güncelleyecektir.")) {
-                fetch(`/api/butunluk/resolve/${threatId}/`, {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        "X-CSRFToken": "{{ csrf_token }}"
-                    },
-                    body: JSON.stringify({})
-                }).then((response => {
-                    if (!response.ok) {
-                        return response.json().then((errorData => {
-                            throw new Error(errorData.message || "İşlem başarısız oldu.");
-                        }));
-                    }
-                    return response.json();
-                })).then((data => {
-                    alert(data.message);
-                    window.location.reload();
-                })).catch((error => {
-                    console.error("Hata:", error);
-                    alert("Bir hata oluştu: " + error.message);
-                }));
-            }
-        }));
-    }));
-    document.querySelectorAll(".delete-btn").forEach((button => {
-        button.addEventListener("click", (function() {
-            const threatId = this.getAttribute("data-threat-id");
-            if (confirm("Bu tehdit kaydını kalıcı olarak silmek istediğinizden emin misiniz?")) {
-                fetch(`/api/butunluk/delete/${threatId}/`, {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        "X-CSRFToken": "{{ csrf_token }}"
-                    },
-                    body: JSON.stringify({})
-                }).then((response => {
-                    if (!response.ok) {
-                        return response.json().then((errorData => {
-                            throw new Error(errorData.message || "İşlem başarısız oldu.");
-                        }));
-                    }
-                    return response.json();
-                })).then((data => {
-                    alert(data.message);
-                    window.location.reload();
-                })).catch((error => {
-                    console.error("Hata:", error);
-                    alert("Bir hata oluştu: " + error.message);
-                }));
-            }
-        }));
-    }));
-}));</script>
+<script>
+document.addEventListener("click", async event => {
+    const button = event.target.closest(".resolve-btn, .delete-btn");
+    if (!button || button.disabled) return;
+    const id = button.dataset.threatId;
+    const remove = button.classList.contains("delete-btn");
+    const prompt = remove
+        ? "Bu bütünlük kaydı kalıcı olarak silinsin mi?"
+        : "Bütünlük ihlali kapatılsın mı? Son açık ihlalse bildirilen güncel özet kabul edilecek.";
+    if (!confirm(prompt)) return;
+    button.disabled = true;
+    try {
+        const url = remove ? `/api/butunluk/delete/${id}/` : `/api/butunluk/resolve/${id}/`;
+        const response = await fetch(url, {method: "POST"});
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.status !== "success") {
+            alert(data.message || data.detail || "Kayıt güncellenemedi. Yeniden deneyin.");
+            return;
+        }
+        alert(data.message);
+        window.location.reload();
+    } catch {
+        alert("Sunucuya ulaşılamadı. Yeniden deneyin.");
+    } finally {
+        button.disabled = false;
+    }
+});
+</script>
 <style>
     .border-ok { border-left: 4px solid var(--bs-success); }
     .bg-ok { background-color: var(--bs-success) !important; color: white !important; }
     .border-compromised { border-left: 4px solid var(--bs-danger); }
     .bg-compromised { background-color: var(--bs-danger) !important; color: white !important; }
 
-    .card {                                                                 
+    .card {
         transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
         border-radius: 10px;
     }

@@ -162,7 +162,7 @@
     const spinner = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>';
     const searchInput = document.getElementById("searchInput");
     const tableBody = document.getElementById("deviceTableBody");
-    const tableRows = tableBody.getElementsByTagName("tr");
+    const tableRows = [...tableBody.rows].filter(row => row.cells.length === 8);
     const targetNetworkTableBody = document.getElementById("targetNetworkTableBody");
     const addNetworkForm = document.getElementById("addNetworkForm");
     const saveNetworkBtn = document.getElementById("saveNetworkBtn");
@@ -198,7 +198,7 @@
             }
         }).then((response => {
             if (!response.ok) {
-                throw new Error(`HTTP Hata! Status: ${response.status}`);
+                throw new Error("Ağ listesi alınamadı.");
             }
             return response.json();
         })).then((data => {
@@ -206,7 +206,20 @@
             if (data.networks && data.networks.length > 0) {
                 data.networks.forEach((network => {
                     const row = targetNetworkTableBody.insertRow();
-                    row.innerHTML = `\n                        <td>${network.network_cidr}</td>\n                        <td>${network.created_at}</td>\n                        <td>\n                            {% if can_manage_inventory %}<button class="pm-button btn btn-danger btn-sm delete-network-btn" data-id="${network.id}">\n                                <svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#trash-2"></use></svg> Sil\n                            </button>{% else %}—{% endif %}\n                        </td>\n                    `;
+                    row.insertCell().textContent = network.network_cidr;
+                    row.insertCell().textContent = network.created_at;
+                    const action = row.insertCell();
+                    {% if can_manage_inventory %}
+                    const remove = document.createElement("button");
+                    remove.className = "pm-button btn btn-sm btn-outline-danger delete-network-btn";
+                    remove.type = "button";
+                    remove.dataset.id = network.id;
+                    remove.textContent = "Sil";
+                    remove.setAttribute("aria-label",network.network_cidr + " kaydını sil");
+                    action.append(remove);
+                    {% else %}
+                    action.textContent = "—";
+                    {% endif %}
                 }));
                 attachDeleteListeners();
             } else {
@@ -214,8 +227,9 @@
             }
             populateScanNetworkModal(data.networks.filter((net => net.is_active)));
         })).catch((error => {
-            console.error("Hedef ağları yüklenirken hata:", error);
-            targetNetworkTableBody.innerHTML = '<tr><td colspan="3" class="text-center text-danger">Ağları yüklerken hata oluştu.</td></tr>';
+
+            targetNetworkTableBody.innerHTML = '<tr><td colspan="3" class="text-center text-danger">Ağ listesi alınamadı. <button type="button" class="btn btn-link">Yeniden dene</button></td></tr>';
+            targetNetworkTableBody.querySelector("button").onclick = loadTargetNetworks;
         }));
     }
     addNetworkForm.addEventListener("submit", (function(e) {
@@ -354,24 +368,24 @@
             executeScanBtn.innerHTML = '<svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#play"></use></svg> Seçilenleri Tara';
         }));
     }));
-    searchInput.addEventListener("keyup", (function() {
-        const filter = searchInput.value.toLowerCase();
-        for (let i = 0; i < tableRows.length; i++) {
-            const row = tableRows[i];
-            if (row.id === "empty-row" || row.cells.length < 5) {
-                continue;
-            }
-            const ipAddress = row.cells[1].textContent.toLowerCase();
-            const macAddress = row.cells[2].textContent.toLowerCase();
-            const hostname = row.cells[3].textContent.toLowerCase();
-            const vendor = row.cells[4].textContent.toLowerCase();
-            if (ipAddress.includes(filter) || macAddress.includes(filter) || hostname.includes(filter) || vendor.includes(filter)) {
-                row.style.display = "";
-            } else {
-                row.style.display = "none";
-            }
+    const fold = text => text.toLocaleLowerCase("tr-TR").replaceAll("ı","i").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const filtered = document.createElement("tr");
+    filtered.hidden = true;
+    const cell = filtered.insertCell();
+    cell.colSpan = 8;
+    cell.className = "text-center text-muted py-4";
+    cell.textContent = "Aramanızla eşleşen cihaz yok.";
+    tableBody.append(filtered);
+    searchInput.addEventListener("input", () => {
+        const terms = fold(searchInput.value.trim()).split(/\s+/);
+        let count = 0;
+        for (const row of tableRows) {
+            const text = fold([...row.cells].slice(1,5).map(c => c.textContent).join(" "));
+            row.hidden = !terms.every(term => text.includes(term));
+            if (!row.hidden) count++;
         }
-    }));
+        filtered.hidden = count > 0 || !tableRows.length;
+    });
 }));</script>
 </div>
 {% endblock %}

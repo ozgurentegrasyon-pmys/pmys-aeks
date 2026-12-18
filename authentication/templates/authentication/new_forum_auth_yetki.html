@@ -12,9 +12,10 @@
                 <svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#book-open"></use></svg>
                 Kullanım kılavuzu
             </a>
+            {% if focused %}<a href="{% url 'forum_yetki_new' %}" class="pm-button btn btn-outline-secondary">Tüm cihazlar</a>{% endif %}
             <form id="searchForm" action="{% url 'forum_yetki_new' %}" method="GET" class="d-flex">
                 <div class="input-group">
-                    <input type="search" id="searchInput" name="q" class="form-control border-0 bg-transparent ps-4" placeholder="Cihaz adı, IP veya MAC" aria-label="Arama" value="{{ request.GET.q }}">
+                    <input type="search" id="searchInput" name="q" class="form-control border-0 bg-transparent ps-4" placeholder="Cihaz adı, IP, MAC veya kimlik ara" aria-label="Arama" value="{{ request.GET.q }}">
                     <button class="pm-button btn btn-primary rounded-pill px-4" type="submit">
                         <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#search"></use></svg> Ara
                     </button>
@@ -22,14 +23,14 @@
             </form>
         </div>
     </div>
-    
+
     {% if message %}
         <div class="alert alert-success alert-dismissible fade show" role="alert">
             {{ message }}
             <button type="button" class="pm-close btn-close" data-bs-dismiss="alert" aria-label="Kapat"><svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#x"></use></svg></button>
         </div>
     {% endif %}
-    
+
     {% if error %}
         <div class="alert alert-danger alert-dismissible fade show" role="alert">
             {{ error }}
@@ -40,7 +41,7 @@
     <div class="list-group">
         {% for user in users %}
         <div class="list-group-item d-flex flex-column flex-lg-row justify-content-between align-items-lg-center mb-4 p-4 shadow-sm rounded-4 border-0 user-card">
-            
+
             <div class="row w-100 align-items-center justify-content-between mb-3 mb-lg-0 clickable-details" role="button" tabindex="0" aria-label="{{ user.hostname }} · Cihaz ayrıntıları" data-bs-toggle="modal" data-bs-target="#deviceDetailsModal{{ user.id }}">
                 <div class="col-12 col-lg-2 mb-2 mb-lg-0">
                     <h5 class="mb-0 text-truncate fw-bold">{{ user.hostname }}</h5>
@@ -55,7 +56,7 @@
                     <span class="text-muted d-block d-lg-inline"><strong>Rol:</strong> <span class="badge bg-info text-dark rounded-pill">{{ user.get_role_display }}</span></span>
                 </div>
                 <div class="col-12 col-lg-2">
-                    <span class="text-muted d-block d-lg-inline"><strong>Durum:</strong> 
+                    <span class="text-muted d-block d-lg-inline"><strong>Durum:</strong>
                         {% if user.status == 'active' %}
                             <span class="badge bg-success-subtle text-success-emphasis rounded-pill">Aktif</span>
                         {% elif user.status == 'threat_detected' %}
@@ -63,7 +64,7 @@
                         {% elif user.status == 'integrity_compromised' %}
                             <span class="badge bg-warning-subtle text-warning-emphasis rounded-pill">Bütünlük İhlali</span>
                         {% else %}
-                            <span class="badge bg-secondary-subtle text-secondary-emphasis rounded-pill">{{ user.get_status_display }}</span>
+                            <span class="badge bg-secondary-subtle text-secondary-emphasis rounded-pill">{% if user.status == "quarantined" %}Karantina{% else %}{{ user.get_status_display }}{% endif %}</span>
                         {% endif %}
                     </span>
                 </div>
@@ -144,7 +145,7 @@
                                 {% if user.device_unique_id %}
                                     <div class="input-group input-group-sm">
                                         <input type="text" aria-label="Cihaz kimliği" class="form-control form-control-sm" id="modalDuId_{{ user.id }}" value="{{ user.device_unique_id|default_if_none:'' }}" readonly style="background-color: #f8f9fa;">
-                                        <button class="pm-button btn btn-outline-secondary view-duid-btn" type="button" data-input-id="modalDuId_{{ user.id }}" title="Tamamını Görüntüle / Kopyala">
+                                        <button class="pm-button btn btn-outline-secondary view-duid-btn" type="button" data-input-id="modalDuId_{{ user.id }}" title="Cihaz kimliğini kopyala" aria-label="Cihaz kimliğini kopyala" {% if not user.device_unique_id %}disabled{% endif %}>
                                             <svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#copy"></use></svg>
                                         </button>
                                     </div>
@@ -173,7 +174,7 @@
                             <dt class="col-sm-4 text-secondary">Cihaz Durumu:</dt>
                             <dd class="col-sm-8">
                                 <span class="badge bg-{% if user.status == 'active' %}success{% elif user.status == 'threat_detected' %}danger{% elif user.status == 'integrity_compromised' %}warning{% else %}info{% endif %}">
-                                    {{ user.get_status_display }}
+                                    {% if user.status == "quarantined" %}Karantina{% else %}{{ user.get_status_display }}{% endif %}
                                 </span>
                                 {% if user.threat_reason %}
                                     <small class="d-block text-danger mt-1 fst-italic">{{ user.threat_reason }}</small>
@@ -210,8 +211,8 @@
                                 </button>
                             </dt>
                             <dd class="col-sm-8">
-                                <span class="badge bg-{% if user.guvenlik_durumu_puani >= 4.0 %}success{% elif user.guvenlik_durumu_puani >= 2.0 %}warning{% else %}danger{% endif %} py-1 px-2">
-                                    {{ user.guvenlik_durumu_puani|floatformat:1 }} / 5.0
+                                <span class="badge bg-{% if user.get_security_score >= 4.0 %}success{% elif user.get_security_score >= 2.0 %}warning{% else %}danger{% endif %} py-1 px-2">
+                                    {{ user.get_security_score|floatformat:1 }} / 5.0
                                 </span>
                             </dd>
                         </dl>
@@ -227,12 +228,7 @@
                     <a href="{% url 'device_edit' user.id %}" class="pm-button btn btn-warning me-2">
                         <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#pencil"></use></svg> Düzenle
                     </a>
-                    <form action="{% url 'device_delete' user.id %}" method="post" class="d-inline-block" onsubmit="return confirm('Bu cihazı sistemden kalıcı olarak silmek istediğinizden emin misiniz? Bu işlem geri alınamaz.');">
-                        {% csrf_token %}
-                        <button type="submit" class="pm-button btn btn-danger">
-                            <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#trash-2"></use></svg> Sil
-                        </button>
-                    </form>
+                    {% include 'authentication/device_actions.html' with device=user %}
                 </div>
             </div>
         </div>
@@ -252,6 +248,7 @@
             </div>
             {% csrf_token %}
             <input type="hidden" name="device_id" value="{{ user.id }}">
+            <input type="hidden" name="expected_role" value="{{ user.role }}">
             <input type="hidden" name="q" value="{{ request.GET.q }}">
             <div class="modal-body p-3">
                 <div class="alert alert-danger" role="alert" data-form-error hidden></div>
@@ -274,7 +271,7 @@
                     <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#circle-x"></use></svg> Vazgeç
                 </button>
                 <button type="submit" class="pm-button btn btn-primary">
-                    <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#save"></use></svg> Rolü Güncelle
+                    <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#save"></use></svg> Rolü güncelle
                 </button>
             </div>
         </form>
@@ -343,8 +340,8 @@
     }
 
     .modal-body {
-        max-height: 60vh; 
-        overflow-y: auto; 
+        max-height: 60vh;
+        overflow-y: auto;
     }
     .modal-header {
         border-bottom: none;
@@ -408,6 +405,12 @@
 
 {% block extra_js %}
 <script>
+{% if focused and users %}
+document.addEventListener("DOMContentLoaded", () => {
+    const dialog = document.getElementById("permissionModal{{ users.0.id }}");
+    if (dialog) bootstrap.Modal.getOrCreateInstance(dialog).show();
+});
+{% endif %}
 document.addEventListener("keydown", event => {
     if (event.target.matches(".clickable-details") && (event.key === "Enter" || event.key === " ")) {
         event.preventDefault();
@@ -416,22 +419,7 @@ document.addEventListener("keydown", event => {
 });
 </script>
 <script>document.addEventListener("DOMContentLoaded", (function() {
-    document.querySelectorAll(".view-duid-btn").forEach((button => {
-        button.addEventListener("click", (function() {
-            const inputId = this.dataset.inputId;
-            const duIdInput = document.getElementById(inputId);
-            if (duIdInput && duIdInput.value) {
-                navigator.clipboard.writeText(duIdInput.value).then((() => {
-                    alert("Cihaz Benzersiz ID (DU_ID) panoya kopyalandı:\n\n" + duIdInput.value);
-                })).catch((err => {
-                    alert("Kopyalama başarısız oldu. Lütfen manuel olarak kopyalayın:\n\n" + duIdInput.value);
-                    console.error("Kopyalama hatası:", err);
-                }));
-            } else {
-                alert("Görüntülenecek veya kopyalanacak bir DU_ID bulunmuyor.");
-            }
-        }));
-    }));
+    {% include 'authentication/device_copy.html' %}
     var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
     var tooltipList = tooltipTriggerList.map((function(tooltipTriggerEl) {
         return new bootstrap.Tooltip(tooltipTriggerEl);

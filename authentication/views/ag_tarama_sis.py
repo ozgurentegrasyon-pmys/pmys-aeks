@@ -5,6 +5,7 @@ import sys
 from threading import Thread
 
 from django.conf import settings
+from django.utils import timezone
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
@@ -75,7 +76,7 @@ def manage_target_networks(request):
                 display = "Desteklenmeyen önceki ağ tanımı"
                 active = False
             rows.append({"id": obj.pk, "network_cidr": display, "is_active": active,
-                         "created_at": obj.created_at.strftime("%d %b %Y %H:%M")})
+                         "created_at": timezone.localtime(obj.created_at).strftime("%d.%m.%Y %H:%M")})
         return JsonResponse({"networks": rows})
     if not administrator(request):
         return error("Hedef ağları değiştirmek için yönetici yetkisi gerekir.", 403)

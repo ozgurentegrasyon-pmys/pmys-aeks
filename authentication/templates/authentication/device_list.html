@@ -14,7 +14,7 @@
             <form class="d-inline-flex w-100 w-md-auto" method="GET" action="{% url 'device_list' %}">
                 <div class="input-group">
                     <input type="text" name="q" class="form-control" aria-label="Cihaz ara" placeholder="Cihaz adı, IP, MAC veya kimlik ara" value="{{ query|default_if_none:'' }}">
-                    <button class="pm-button btn btn-outline-secondary" type="submit" title="Cihazları Ara">
+                    <button class="pm-button btn btn-outline-secondary" type="submit" title="Cihazları ara">
                         <svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#search"></use></svg>
                     </button>
                 </div>
@@ -36,7 +36,7 @@
     <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3 aeks-device-grid">
         {% for device in devices %}
         <div class="col">
-            <div class="pm-card card device-card h-100 shadow-sm border-0"> 
+            <div class="pm-card card device-card h-100 shadow-sm border-0">
                 <div class="card-body d-flex flex-column">
                     <div class="d-flex justify-content-between align-items-start mb-2">
                         <h5 class="card-title text-dark mb-0 flex-grow-1">
@@ -53,14 +53,14 @@
                     <p class="card-text text-muted small mb-3">
                         <strong>MAC:</strong> {{ device.mac_address|default:"-" }}
                     </p>
-                    
-                    <div class="d-flex justify-content-between align-items-center mt-auto pt-2 border-top"> 
+
+                    <div class="d-flex justify-content-between align-items-center mt-auto pt-2 border-top">
                         <div class="d-flex flex-wrap align-items-center">
                             <span class="badge bg-{% if device.has_connected_before %}info{% else %}secondary{% endif %} me-2 py-2 px-3 mb-1">
                                 <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#history"></use></svg> {% if device.has_connected_before %}Bağlandı{% else %}Yeni{% endif %}
                             </span>
-                            <span class="badge bg-{% if device.guvenlik_durumu_puani >= 4.0 %}success{% elif device.guvenlik_durumu_puani >= 2.0 %}warning{% else %}danger{% endif %} py-2 px-3 mb-1">
-                                <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#shield"></use></svg> Puan: {{ device.guvenlik_durumu_puani|floatformat:1 }}
+                            <span class="badge bg-{% if device.get_security_score >= 4.0 %}success{% elif device.get_security_score >= 2.0 %}warning{% else %}danger{% endif %} py-2 px-3 mb-1">
+                                <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#shield"></use></svg> Puan: {{ device.get_security_score|floatformat:1 }}
                             </span>
                         </div>
                         <button type="button" class="pm-button btn btn-sm btn-outline-primary ms-auto" data-bs-toggle="modal" data-bs-target="#deviceDetailsModal{{ device.id }}" title="Tüm cihaz detaylarını görüntüle">
@@ -77,7 +77,7 @@
             </div>
         </div>
         {% endfor %}
-    </div> 
+    </div>
 </div>
 
 {% for device in devices %}
@@ -85,11 +85,11 @@
     <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-0 shadow-lg">
             <div class="modal-header bg-gradient-primary text-white p-4">
-                <h2 id="deviceDetailsModalLabel{{ device.id }}" class="modal-title">{{ device.hostname|default:"Cihaz ayrıntıları" }}</h2> 
+                <h2 id="deviceDetailsModalLabel{{ device.id }}" class="modal-title">{{ device.hostname|default:"Cihaz ayrıntıları" }}</h2>
                 <button type="button" class="pm-close btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Kapat"><svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#x"></use></svg></button>
             </div>
             <div class="modal-body p-4">
-                <div class="row g-4"> 
+                <div class="row g-4">
                     <div class="col-md-6">
                         <h6 class="text-primary border-bottom pb-2 mb-3"><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#info"></use></svg>Genel Bilgiler</h6>
                         <dl class="row mb-0">
@@ -125,7 +125,7 @@
                             <dt class="col-sm-4 text-secondary">Cihaz Durumu:</dt>
                             <dd class="col-sm-8">
                                 <span class="badge bg-{% if device.status == 'active' %}success{% elif device.status == 'threat_detected' %}danger{% elif device.status == 'integrity_compromised' %}warning{% else %}info{% endif %}">
-                                    {{ device.get_status_display }}
+                                    {% if device.status == "quarantined" %}Karantina{% else %}{{ device.get_status_display }}{% endif %}
                                 </span>
                                 {% if device.threat_reason %}
                                     <small class="d-block text-danger mt-1 fst-italic">{{ device.threat_reason }}</small>
@@ -159,7 +159,7 @@
                                 {% if device.device_unique_id %}
                                     <div class="input-group input-group-sm">
                                         <input type="text" aria-label="Cihaz kimliği" class="form-control form-control-sm" id="modalDuId_{{ device.id }}" value="{{ device.device_unique_id|default_if_none:'' }}" readonly style="background-color: #f8f9fa;">
-                                        <button class="pm-button btn btn-outline-secondary view-duid-btn" type="button" data-input-id="modalDuId_{{ device.id }}" title="Tamamını Görüntüle / Kopyala">
+                                        <button class="pm-button btn btn-outline-secondary view-duid-btn" type="button" data-input-id="modalDuId_{{ device.id }}" title="Cihaz kimliğini kopyala" aria-label="Cihaz kimliğini kopyala" {% if not device.device_unique_id %}disabled{% endif %}>
                                             <svg aria-hidden="true" focusable="false" class="pm-icon"><use href="/ui/ikonlar.svg#copy"></use></svg>
                                         </button>
                                     </div>
@@ -180,7 +180,7 @@
                                     <span class="badge bg-secondary"><svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#circle-x"></use></svg> Yok</span>
                                 {% endif %}
                             </dd>
-                            
+
                             <dt class="col-sm-4 text-secondary">Benzersiz Kimlik Sertifikası:</dt>
                             <dd class="col-sm-8">
                                 {% if device.device_unique_id_509X_gercerligi is True %}
@@ -191,7 +191,7 @@
                                     <span class="badge bg-secondary">Kontrol Edilmedi</span>
                                 {% endif %}
                             </dd>
-                            
+
                             <dt class="col-sm-4 text-secondary d-flex align-items-center">
                                 Güvenlik Puanı:
                                 <button type="button" class="pm-button btn btn-sm btn-link text-info p-0 ms-2" data-bs-toggle="modal" data-bs-target="#securityScoreModal" title="Güvenlik puanı hakkında bilgi">
@@ -199,8 +199,8 @@
                                 </button>
                             </dt>
                             <dd class="col-sm-8">
-                                <span class="badge bg-{% if device.guvenlik_durumu_puani >= 4.0 %}success{% elif device.guvenlik_durumu_puani >= 2.0 %}warning{% else %}danger{% endif %} py-1 px-2">
-                                    {{ device.guvenlik_durumu_puani|floatformat:1 }} / 5.0
+                                <span class="badge bg-{% if device.get_security_score >= 4.0 %}success{% elif device.get_security_score >= 2.0 %}warning{% else %}danger{% endif %} py-1 px-2">
+                                    {{ device.get_security_score|floatformat:1 }} / 5.0
                                 </span>
                             </dd>
                         </dl>
@@ -216,12 +216,7 @@
                     <a href="{% url 'device_edit' device.id %}" class="pm-button btn btn-warning me-2">
                         <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#pencil"></use></svg> Düzenle
                     </a>
-                    <form action="{% url 'device_delete' device.id %}" method="post" class="d-inline-block" onsubmit="return confirm('Bu cihazı sistemden kalıcı olarak silmek istediğinizden emin misiniz? Bu işlem geri alınamaz.');">
-                        {% csrf_token %}
-                        <button type="submit" class="pm-button btn btn-danger">
-                            <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#trash-2"></use></svg> Sil
-                        </button>
-                    </form>
+                    {% include 'authentication/device_actions.html' with device=device %}
                 </div>
             </div>
         </div>
@@ -234,12 +229,12 @@
 {% block extra_head %}
     <style>
         :root {
-            --primary-color: var(--pm-accent); 
+            --primary-color: var(--pm-accent);
             --success-color: var(--pm-success);
-            --danger-color: var(--pm-danger); 
-            --warning-color: var(--pm-warning); 
-            --info-color: var(--pm-info); 
-            --secondary-color: var(--pm-muted); 
+            --danger-color: var(--pm-danger);
+            --warning-color: var(--pm-warning);
+            --info-color: var(--pm-info);
+            --secondary-color: var(--pm-muted);
             --bg-light: var(--pm-soft);
             --text-dark: var(--pm-ink);
             --text-muted: var(--pm-muted);
@@ -250,7 +245,7 @@
         }
 
         .container-fluid {
-            padding-left: calc(var(--sidebar-width) + 15px); 
+            padding-left: calc(var(--sidebar-width) + 15px);
             padding-right: 15px;
             transition: padding-left 0.3s ease;
         }
@@ -278,14 +273,14 @@
         }
 
         .device-card {
-            border-radius: 0.75rem; 
+            border-radius: 0.75rem;
             transition: all 0.3s ease;
-            box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.05) !important; 
-            cursor: pointer; 
+            box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.05) !important;
+            cursor: pointer;
         }
         .device-card:hover {
-            transform: translateY(-5px); 
-            box-shadow: 0 1rem 2rem rgba(0, 0, 0, 0.1) !important; 
+            transform: translateY(-5px);
+            box-shadow: 0 1rem 2rem rgba(0, 0, 0, 0.1) !important;
         }
         .device-card .card-title {
             color: var(--text-dark);
@@ -299,7 +294,7 @@
             font-size: 0.8em;
             padding: 0.4em 0.7em;
             font-weight: 600;
-            text-transform: uppercase; 
+            text-transform: uppercase;
         }
         .badge.bg-success { background-color: var(--success-color) !important; }
         .badge.bg-danger { background-color: var(--danger-color) !important; }
@@ -308,22 +303,22 @@
         .badge.bg-secondary { background-color: var(--secondary-color) !important; }
 
         .modal-header {
-            border-bottom: none; 
+            border-bottom: none;
             border-top-left-radius: 0.75rem;
             border-top-right-radius: 0.75rem;
         }
         .modal-header.bg-gradient-primary {
-            background: linear-gradient(45deg, #007bff, #0056b3); 
+            background: linear-gradient(45deg, #007bff, #0056b3);
         }
         .modal-title {
             font-weight: 600;
         }
         .modal-body dl dt {
             font-weight: 600;
-            color: var(--text-muted); 
+            color: var(--text-muted);
         }
         .modal-body dl dd {
-            color: var(--text-dark); 
+            color: var(--text-dark);
             font-weight: 500;
         }
         .modal-body h6.text-primary {
@@ -331,7 +326,7 @@
             border-bottom-color: var(--primary-color) !important;
         }
         .modal-footer {
-            border-top: none; 
+            border-top: none;
             border-bottom-left-radius: 0.75rem;
             border-bottom-right-radius: 0.75rem;
         }
@@ -342,24 +337,16 @@
         }
 
         .message-container {
-            position: fixed;
-            top: 70px;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 90%;
-            max-width: 650px; 
-            z-index: 1060;
-            display: flex;
-            flex-direction: column;
-            gap: 12px; 
-            padding: 10px; 
+            display: grid;
+            gap: .5rem;
+            margin-bottom: 1rem;
         }
 
         .custom-alert {
-            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1); 
-            border-radius: 0.75rem; 
-            animation: fadeIn 0.6s ease-out; 
-            padding: 1.25rem 1.5rem; 
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1);
+            border-radius: 0.75rem;
+            animation: fadeIn 0.6s ease-out;
+            padding: .75rem 2.5rem .75rem 1rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -478,22 +465,7 @@
             }), 7e3);
         }));
     }
-    document.querySelectorAll(".view-duid-btn").forEach((button => {
-        button.addEventListener("click", (function() {
-            const inputId = this.dataset.inputId;
-            const duIdInput = document.getElementById(inputId);
-            if (duIdInput && duIdInput.value) {
-                navigator.clipboard.writeText(duIdInput.value).then((() => {
-                    alert("Cihaz Benzersiz ID (DU_ID) panoya kopyalandı:\n\n" + duIdInput.value);
-                })).catch((err => {
-                    alert("Kopyalama başarısız oldu. Lütfen manuel olarak kopyalayın:\n\n" + duIdInput.value);
-                    console.error("Kopyalama hatası:", err);
-                }));
-            } else {
-                alert("Görüntülenecek veya kopyalanacak bir DU_ID bulunmuyor.");
-            }
-        }));
-    }));
+    {% include 'authentication/device_copy.html' %}
 }));</script>
 
 <div class="modal fade" id="securityScoreModal" tabindex="-1" aria-labelledby="securityScoreModalLabel" aria-hidden="true">

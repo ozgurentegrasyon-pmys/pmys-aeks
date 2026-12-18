@@ -37,7 +37,7 @@ def validated_changes(payload):
         if key == "shared_secret_key":
             if value in ("", None):
                 continue
-            if not isinstance(value, str) or len(value) > 255 or not value.isprintable():
+            if not isinstance(value, str) or not value.strip() or len(value) > 255 or not value.isprintable():
                 raise ValueError(
                     "Paylaşılan anahtar en çok 255 yazdırılabilir karakter içerebilir."
                 )

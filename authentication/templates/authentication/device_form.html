@@ -27,32 +27,33 @@
 
             <form method="post" data-pmys-form data-success-path="{% url 'device_list' %}" action="{% if device %}{% url 'device_edit' device.id %}{% else %}{% url 'device_create' %}{% endif %}">
                 {% csrf_token %}
+                {% if device %}<input type="hidden" name="expected_role" value="{{ device.role }}">{% endif %}
                 <div class="alert alert-danger" data-form-error role="alert" hidden></div>
-                
+
                 <fieldset class="mb-4 p-3 border rounded aeks-device-fields">
                     <legend class="float-none w-auto px-2 fs-5 text-secondary">Cihaz bilgileri ve erişim rolü</legend>
                     <div class="row">
-                        
+
                         <div class="col-md-6 mb-3">
                             <label for="hostname" class="form-label">Cihaz adı <span class="text-danger">*</span></label>
                             <input type="text" class="form-control" id="hostname" name="hostname" value="{{ values.hostname|default_if_none:'' }}" required>
                         </div>
-                        
+
                         <div class="col-md-6 mb-3">
                             <label for="ip_address" class="form-label">IP Adresi <span class="text-danger">*</span></label>
                             <input type="text" class="form-control" id="ip_address" name="ip_address" value="{{ values.ip_address|default_if_none:'' }}" required>
                         </div>
-                        
+
                         <div class="col-md-6 mb-3">
                             <label for="mac_address" class="form-label">MAC Adresi <span class="text-danger">*</span></label>
-                            <input type="text" class="form-control" id="mac_address" name="mac_address" 
+                            <input type="text" class="form-control" id="mac_address" name="mac_address"
                                 value="{{ display_mac_address|default_if_none:'' }}"
-                                required 
-                                pattern="([0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}"
-                                title="Lütfen MAC adresini XX-XX-XX-XX-XX-XX formatında girin.">
+                                required
+                                pattern="[0-9A-Fa-f]{12}|([0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}|([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}"
+                                title="MAC adresini 12 haneli, iki noktalı veya tireli girin.">
                             <small class="form-text text-muted">Örnek biçim: 00-11-22-33-44-55</small>
                         </div>
-                        
+
                         <div class="col-md-6 mb-3">
                             <label for="role" class="form-label">Cihaz Rolü (VLAN Grubu) <span class="text-danger">*</span></label>
                             <select class="form-select" id="role" name="role" required>

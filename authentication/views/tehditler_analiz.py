@@ -1,150 +1,126 @@
-from django.shortcuts import render, get_object_or_404
-from django.db.models import Q
+from django.db import transaction
+from django.shortcuts import render
 from django.utils import timezone
-from rest_framework.decorators import api_view, permission_classes
+from django.views.decorators.http import require_GET
+from rest_framework.decorators import api_view
 from rest_framework.response import Response
-from rest_framework import status
-from authentication.models.tehdit_tablo import Threat
-from authentication.models.butunluk_tablo import ButunlukTablo
+
+from authentication.models import ButunlukTablo, Pending, Threat, User
 from authentication.utils import log_action
-import logging
+from pmys_integration.radius import set_device_role
+from .agent_management_api import matching_mac
+from .devices import clear_group
+from .event_search import search_records
 
-logger = logging.getLogger(__name__)
 
-
+@require_GET
 def tehdit_analiz_view(request):
-    query = request.GET.get("q", "")
-    threats = Threat.objects.filter(is_archived=False).order_by("-detected_at")
-    if query:
-        threats = threats.filter(
-            Q(mac_address__icontains=query)
-            | Q(threat_reason__icontains=query)
-            | Q(user__hostname__icontains=query)
-            | Q(user__ip_address__icontains=query)
-        )
-    context = {"threats": threats, "query": query}
-    return render(request, "authentication/tehditler_analiz.html", context)
+    query = request.GET.get("q", "").strip()
+    threats = Threat.objects.select_related("user").filter(is_archived=False)
+    threats = search_records(
+        threats, query, "mac_address", "threat_reason", "user__hostname", "user__ip_address"
+    ).order_by("-detected_at", "-pk")
+    return render(request, "authentication/tehditler_analiz.html", {"threats": threats, "query": query})
 
 
-@api_view(["POST"])
-@permission_classes([])
-def resolve_threat(request, threat_id):
-    try:
-        threat_record = get_object_or_404(Threat, id=threat_id)
-        if threat_record.threat_type == "integrity":
-            user = threat_record.user
-            if not user:
-                logger.warning(
-                    f"Bütünlük ihlali kaydı (ID: {threat_id}) çözülmeye çalışıldı ancak ilişkili kullanıcı bulunamadı."
-                )
-                return Response(
-                    {"status": "error", "message": "İlgili kullanıcı kaydı bulunamadı."},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
-            new_integrity_hash = user.integrity_hash
-            if not new_integrity_hash:
-                return Response(
-                    {
-                        "status": "error",
-                        "message": "Kullanıcı kaydında güncel hash değeri bulunamadı.",
+def failure(message, status=409):
+    return Response({"status": "error", "message": message}, status=status)
+
+
+def restore_access(device, remaining, baseline):
+    if remaining.exists():
+        device.threat_reason = remaining.first().threat_reason
+        device.save(update_fields=["threat_reason"])
+        return False
+    if (
+        device.status == "revoked_cert"
+        or device.certificate_revocation_status != "valid"
+        or (baseline and baseline.integrity_status == "compromised")
+        or (device.role == 5 and device.old_role not in (1, 2, 3, 4))
+    ):
+        return False
+    if device.status not in ("quarantined", "integrity_compromised", "threat_detected"):
+        return device.status == "active"
+    if device.role == 5:
+        device.role = device.old_role
+        set_device_role(device.mac_address, device.role)
+        clear_group(device.mac_address)
+    device.status = "active"
+    device.old_role = None
+    device.threat_reason = None
+    device.save(update_fields=["role", "status", "old_role", "threat_reason"])
+    return True
+
+
+@transaction.atomic
+def close_event(request, threat_id, integrity_only=False):
+    records = Threat.objects.filter(pk=threat_id)
+    if integrity_only:
+        records = records.filter(threat_type="integrity")
+    device_id = records.values_list("user_id", flat=True).first()
+    device = User.objects.select_for_update().filter(pk=device_id).first() if device_id else None
+    record = records.select_for_update().filter(user_id=device_id).first()
+    if not record:
+        return failure("Tehdit kaydı bulunamadı.", 404)
+    if record.is_resolved:
+        return Response({"status": "success", "message": "Kayıt daha önce kapatılmış."})
+    integrity = record.threat_type == "integrity"
+    message = "Tehdit kaydı kapatıldı."
+    if device:
+        if Pending.objects.filter(
+            matching_mac(device.mac_address.replace("-", ":")),
+            is_device_known_in_db=True,
+            status__in=Pending.REVIEW_STATUSES,
+        ).exists():
+            return failure("Önce Onay bekleyenler ekranındaki cihaz kaydını inceleyin.")
+        baseline = ButunlukTablo.objects.select_for_update().filter(user=device).first()
+        remaining = Threat.objects.filter(user=device, is_resolved=False).exclude(pk=record.pk)
+        if integrity and not remaining.filter(threat_type="integrity").exists():
+            if baseline and baseline.integrity_status == "compromised" and not device.integrity_hash:
+                return failure("Güncel bütünlük bilgisi yok. Ajanın yeni bildirimini bekleyin.")
+            if device.integrity_hash:
+                baseline, _ = ButunlukTablo.objects.update_or_create(
+                    user=device,
+                    defaults={
+                        "integrity_hash": device.integrity_hash,
+                        "mac_address": device.mac_address,
+                        "hostname": device.hostname,
+                        "ip_address": device.ip_address,
+                        "integrity_status": "ok",
                     },
-                    status=status.HTTP_400_BAD_REQUEST,
                 )
-            threat_record.is_resolved = True
-            threat_record.resolved_at = timezone.now()
-            threat_record.save()
-            user.status = "active"
-            user.save(update_fields=["status"])
-            try:
-                butunluk_kaydi = ButunlukTablo.objects.get(user=user)
-                butunluk_kaydi.integrity_hash = new_integrity_hash
-                butunluk_kaydi.integrity_status = "ok"
-                butunluk_kaydi.save(update_fields=["integrity_hash", "integrity_status"])
-            except ButunlukTablo.DoesNotExist:
-                ButunlukTablo.objects.create(
-                    user=user,
-                    integrity_hash=new_integrity_hash,
-                    mac_address=user.mac_address,
-                    hostname=user.hostname,
-                    ip_address=user.ip_address,
-                    integrity_status="ok",
-                )
-            logger.info(
-                f"Bütünlük ihlali çözüldü. Cihaz '{user.hostname}' karantinadan çıkarıldı. Yeni hash kaydedildi."
-            )
-            log_action(
-                user=request.user,
-                action_type="Bütünlük İhlali Çözüldü",
-                message=f"Yönetici tarafından bütünlük ihlali çözüldü. Cihaz '{user.hostname}' aktif duruma getirildi ve yeni hash değeri kaydedildi.",
-                related_object=user,
-            )
-            return Response(
-                {
-                    "status": "success",
-                    "message": "Bütünlük tehdidi çözüldü, cihaz karantinadan çıkarıldı ve yeni hash kaydedildi.",
-                },
-                status=status.HTTP_200_OK,
-            )
-        else:
-            threat_record.is_resolved = True
-            threat_record.resolved_at = timezone.now()
-            threat_record.save()
-            if threat_record.user and threat_record.user.status == "quarantined":
-                user = threat_record.user
-                user.status = "active"
-                user.save()
-                logger.info(
-                    f"Genel tehdit çözüldü: '{threat_record.threat_reason}'. Cihaz '{user.hostname}' karantinadan çıkarıldı."
-                )
-            log_action(
-                user=request.user,
-                action_type="Tehdit Çözüldü",
-                message=f"Yönetici tarafından tehdit çözüldü. Tehdit: {threat_record.threat_reason}",
-                related_object=threat_record,
-            )
-            return Response(
-                {"status": "success", "message": "Tehdit çözüldü ve cihaz karantinadan çıkarıldı."},
-                status=status.HTTP_200_OK,
-            )
-    except Threat.DoesNotExist:
-        return Response(
-            {"status": "error", "message": "Belirtilen tehdit kaydı bulunamadı."},
-            status=status.HTTP_404_NOT_FOUND,
-        )
-    except Exception as e:
-        logger.error(f"Tehdit çözme işlemi sırasında bir hata oluştu: {e}")
-        return Response(
-            {"status": "error", "message": "Bir hata oluştu."},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        )
+        if not restore_access(device, remaining, baseline):
+            message = "Tehdit kaydı kapatıldı. Cihazın erişim kısıtlaması sürüyor."
+    record.is_resolved = True
+    record.resolved_at = timezone.now()
+    record.save(update_fields=["is_resolved", "resolved_at"])
+    log_action(
+        user=request.user,
+        action_type="Bütünlük İhlali Çözüldü" if integrity else "Tehdit Çözüldü",
+        message=f"{record.mac_address} · {message} {record.threat_reason}",
+        related_object=record,
+    )
+    return Response({"status": "success", "message": message})
 
 
 @api_view(["POST"])
-@permission_classes([])
+def resolve_threat(request, threat_id):
+    return close_event(request, threat_id)
+
+
+@api_view(["POST"])
+@transaction.atomic
 def archive_threat(request, threat_id):
-    try:
-        threat_record = get_object_or_404(Threat, id=threat_id)
-        threat_record.is_archived = True
-        threat_record.save()
-        logger.info(f"Tehdit kaydı (ID: {threat_id}) başarıyla arşivlendi.")
+    record = Threat.objects.select_for_update().filter(pk=threat_id).first()
+    if not record:
+        return failure("Tehdit kaydı bulunamadı.", 404)
+    if not record.is_resolved:
+        return failure("Önce tehdit kaydını çözüldü olarak işaretleyin.")
+    if not record.is_archived:
+        record.is_archived = True
+        record.save(update_fields=["is_archived"])
         log_action(
-            user=request.user,
-            action_type="Tehdit Arşivlendi",
-            message=f"Yönetici tarafından tehdit kaydı arşivlendi: {threat_record.threat_reason}",
-            related_object=threat_record,
+            user=request.user, action_type="Tehdit Arşivlendi",
+            message=f"{record.mac_address} · {record.threat_reason}", related_object=record,
         )
-        return Response(
-            {"status": "success", "message": "Tehdit kaydı başarıyla arşivlendi."},
-            status=status.HTTP_200_OK,
-        )
-    except Threat.DoesNotExist:
-        return Response(
-            {"status": "error", "message": "Belirtilen tehdit kaydı bulunamadı."},
-            status=status.HTTP_404_NOT_FOUND,
-        )
-    except Exception as e:
-        logger.error(f"Tehdit arşivleme işlemi sırasında bir hata oluştu: {e}")
-        return Response(
-            {"status": "error", "message": "Bir hata oluştu."},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        )
+    return Response({"status": "success", "message": "Tehdit kaydı arşivlendi."})

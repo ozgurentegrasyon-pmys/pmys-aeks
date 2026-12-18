@@ -35,12 +35,20 @@
 
   const originalFetch = window.fetch.bind(window);
   const prefix = "/apps/" + window.location.pathname.split("/")[2];
-  const session = originalFetch("/api/auth/me", {
-    credentials: "same-origin",
-  }).then((response) => {
-    if (!response.ok) throw new Error("PMYS oturumu doğrulanamadı.");
-    return response.json();
-  });
+  let session;
+  function loadSession() {
+    if (session) return session;
+    session = originalFetch("/api/auth/me", {
+      credentials: "same-origin",
+    }).then((response) => {
+      if (!response.ok) throw new Error("PMYS oturumu doğrulanamadı.");
+      return response.json();
+    }).catch(error => {
+      session = null;
+      throw error;
+    });
+    return session;
+  }
   function scoped(input) {
     const url = new URL(input, window.location.href);
     if (
@@ -70,11 +78,33 @@
       request.method !== "HEAD" &&
       new URL(request.url).origin === window.location.origin
     ) {
-      const user = await session;
+      const user = await loadSession();
       request.headers.set("X-PMYS-CSRF", user.csrf);
     }
-    return originalFetch(request);
+    const response = await originalFetch(request);
+    if (response.status === 403 || response.status === 401) session = null;
+    if (response.status === 423 && new URL(request.url).pathname.startsWith(prefix + "/")) {
+      window.location.replace(prefix + "/lock/");
+    }
+    return response;
   };
+
+  async function checkLock() {
+    try {
+      const response = await originalFetch(prefix + "/lock/status/", {cache: "no-store"});
+      if (!response.ok) return;
+      const status = await response.json();
+      const lockPage = window.location.pathname === prefix + "/lock/";
+      if (status.is_locked && !lockPage) window.location.replace(prefix + "/lock/");
+      if (lockPage && Boolean(document.getElementById("unlockBtn")) !== status.is_locked) window.location.reload();
+    } catch {}
+  }
+  window.addEventListener("storage", event => {
+    if (event.key === "pmys-aeks-lock") checkLock();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") checkLock();
+  });
 
   function setFormBusy(form, busy) {
     form.setAttribute("aria-busy", String(busy));
@@ -82,6 +112,7 @@
   }
 
   document.addEventListener("submit", async (event) => {
+    if (event.defaultPrevented) return;
     const form = event.target;
     if (!form.matches('form[data-pmys-form][method="post" i]') ||
         !window.location.pathname.startsWith(prefix + "/")) return;
@@ -119,6 +150,8 @@
 
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) {
+      session = null;
+      checkLock();
       document.querySelectorAll('form[data-pmys-form][aria-busy="true"]')
         .forEach((form) => setFormBusy(form, false));
     }
@@ -134,7 +167,7 @@
   XMLHttpRequest.prototype.send = function (body) {
     if (this.pmysMethod === "GET" || this.pmysMethod === "HEAD")
       return originalSend.call(this, body);
-    session
+    loadSession()
       .then((user) => {
         if (new URL(this.pmysUrl).origin === window.location.origin)
           this.setRequestHeader("X-PMYS-CSRF", user.csrf);

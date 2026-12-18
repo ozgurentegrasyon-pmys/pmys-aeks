@@ -2,7 +2,9 @@ import hmac
 import os
 import re
 from django.contrib.auth import get_user_model
-from django.http import JsonResponse
+from django.http import JsonResponse, HttpResponseRedirect
+from django.utils.cache import add_never_cache_headers
+from authentication.models.admin_info import ScreenLock
 from django.urls import set_script_prefix
 from django.utils.translation import override
 
@@ -42,6 +44,25 @@ class GatewayMiddleware:
         if prefix not in expected_prefixes:
             prefix = expected_prefixes[0]
         set_script_prefix(prefix + "/")
+        key = request.headers.get("X-PMYS-Session", "")
+        request.pmys_session = key if re.fullmatch("[a-f0-9]{64}", key) else ""
+        if request.pmys_session and not path.startswith("/static/"):
+            request.pmys_locked_at = ScreenLock.objects.filter(
+                session_key=request.pmys_session
+            ).values_list("locked_at", flat=True).first()
+            if request.pmys_locked_at and not path.startswith("/lock/"):
+                if request.method in {"GET", "HEAD"} and not path.startswith(("/api/", "/internal/")):
+                    response = HttpResponseRedirect(prefix + "/lock/")
+                else:
+                    response = JsonResponse({"detail": "AEKS ekranı kilitli.", "locked": True}, status=423)
+                add_never_cache_headers(response)
+                return response
+        if (
+            request.method not in {"GET", "HEAD", "OPTIONS"}
+            and path.startswith(("/api/admin/settings/", "/api/admin/profile/"))
+            and request.headers.get("X-PMYS-Administrator") == "0"
+        ):
+            return JsonResponse({"error": "Bu ayarları yalnızca yönetici değiştirebilir."}, status=403)
         if path.startswith("/api/") and "text/html" in request.headers.get("Accept", ""):
             request.path = prefix + path
             with override("tr"):
@@ -71,5 +92,7 @@ class GatewayMiddleware:
             )
             response.content = text.encode(response.charset or "utf-8")
             response["Content-Length"] = str(len(response.content))
+        if request.pmys_session and not path.startswith("/static/"):
+            add_never_cache_headers(response)
         response["X-Frame-Options"] = "SAMEORIGIN"
         return response

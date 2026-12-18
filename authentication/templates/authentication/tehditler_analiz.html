@@ -8,7 +8,7 @@
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h1 class="pm-sr-only">Tehditler</h1>
     </div>
-    
+
     <div class="search-bar my-3">
         <form action="" method="get" class="d-flex">
             <input type="text" name="q" class="form-control me-2 rounded-pill" aria-label="Tehdit kayıtlarında ara" placeholder="Tehdit kayıtlarında ara" value="{{ query }}">
@@ -42,10 +42,11 @@
                     </ul>
                 </div>
                 <div class="card-footer bg-transparent border-top-0 d-grid">
-                    <button type="button" class="pm-button btn btn-info view-threat-btn text-white" 
-                            data-bs-toggle="modal" 
+                    <button type="button" class="pm-button btn btn-info view-threat-btn text-white"
+                            data-bs-toggle="modal"
                             data-bs-target="#threatDetailModal"
                             data-threat-id="{{ threat.id }}"
+                            data-integrity="{{ threat.threat_type }}"
                             data-hostname="{{ threat.user.hostname|default:'Bilinmiyor' }}"
                             data-ip="{{ threat.user.ip_address|default:'Bilinmiyor' }}"
                             data-mac="{{ threat.mac_address }}"
@@ -64,7 +65,7 @@
     <div class="alert alert-success d-flex align-items-center" role="alert">
         <svg aria-hidden="true" focusable="false" class="pm-icon me-2 fs-5"><use href="/ui/ikonlar.svg#circle-check"></use></svg>
         <div>
-            Tehdit kaydı olan cihaz yok.
+            {% if query %}Aramanızla eşleşen tehdit kaydı bulunamadı.{% else %}Henüz tehdit kaydı yok.{% endif %}
         </div>
     </div>
     {% endif %}
@@ -90,7 +91,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="pm-button btn btn-warning" id="archiveThreatBtn" style="display:none;"><svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#archive"></use></svg> Arşivle</button>
-                <button type="button" class="pm-button btn btn-success" id="resolveThreatBtn" style="display:none;"><svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#check"></use></svg> Çözüldü</button>
+                <button type="button" class="pm-button btn btn-success" id="resolveThreatBtn" style="display:none;"><svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#check"></use></svg> Çözüldü olarak işaretle</button>
                 <button type="button" class="pm-button btn btn-secondary" data-bs-dismiss="modal"><svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#x"></use></svg> Kapat</button>
             </div>
         </div>
@@ -102,9 +103,11 @@
     const resolveBtn = document.getElementById("resolveThreatBtn");
     const archiveBtn = document.getElementById("archiveThreatBtn");
     let currentThreatId = null;
+    let integrity = false;
     modal.addEventListener("show.bs.modal", (function(event) {
         const button = event.relatedTarget;
         currentThreatId = button.getAttribute("data-threat-id");
+        integrity = button.dataset.integrity === "integrity";
         const hostname = button.getAttribute("data-hostname");
         const ip = button.getAttribute("data-ip");
         const mac = button.getAttribute("data-mac");
@@ -130,49 +133,32 @@
             archiveBtn.style.display = "none";
         }
     }));
-    resolveBtn.addEventListener("click", (function() {
-        if (!currentThreatId) return;
-        if (confirm("Bu tehdidi çözüldü olarak işaretlemek istediğinizden emin misiniz?")) {
-            fetch(`/api/resolve-threat/${currentThreatId}/`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-CSRFToken": "{{ csrf_token }}"
-                }
-            }).then((response => response.json())).then((data => {
-                if (data.status === "success") {
-                    alert(data.message);
-                    window.location.reload();
-                } else {
-                    alert("Hata: " + data.message);
-                }
-            })).catch((error => {
-                console.error("Hata:", error);
-                alert("Bir hata oluştu.");
-            }));
+    async function updateThreat(archive) {
+        if (!currentThreatId || resolveBtn.disabled) return;
+        let prompt = archive ? "Kayıt arşivlensin mi?" : "Tehdit kaydı kapatılsın mı?";
+        if (!archive && integrity) {
+            prompt = "Bütünlük ihlali kapatılsın mı? Son açık ihlalse bildirilen güncel özet kabul edilecek.";
         }
-    }));
-    archiveBtn.addEventListener("click", (function() {
-        if (!currentThreatId) return;
-        if (confirm("Bu tehdit kaydını arşivlemek istediğinizden emin misiniz?")) {
-            fetch(`/api/archive-threat/${currentThreatId}/`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-CSRFToken": "{{ csrf_token }}"
-                }
-            }).then((response => response.json())).then((data => {
-                if (data.status === "success") {
-                    alert(data.message);
-                    window.location.reload();
-                } else {
-                    alert("Hata: " + data.message);
-                }
-            })).catch((error => {
-                console.error("Hata:", error);
-                alert("Bir hata oluştu.");
-            }));
+        if (!confirm(prompt)) return;
+        resolveBtn.disabled = archiveBtn.disabled = true;
+        const url = archive ? `/api/archive-threat/${currentThreatId}/` : `/api/resolve-threat/${currentThreatId}/`;
+        try {
+            const response = await fetch(url, {method: "POST"});
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || data.status !== "success") {
+                alert(data.message || data.detail || "Kayıt güncellenemedi. Yeniden deneyin.");
+                return;
+            }
+            alert(data.message);
+            window.location.reload();
+        } catch {
+            alert("Sunucuya ulaşılamadı. Yeniden deneyin.");
+        } finally {
+            resolveBtn.disabled = archiveBtn.disabled = false;
         }
-    }));
-}));</script>
+    }
+    resolveBtn.addEventListener("click", () => updateThreat(false));
+    archiveBtn.addEventListener("click", () => updateThreat(true));
+}));
+</script>
 {% endblock %}

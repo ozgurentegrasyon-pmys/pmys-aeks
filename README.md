@@ -2,6 +2,8 @@
 
 Kayıtlı cihazların ağ erişimini, onay durumunu, kimlik doğrulama kayıtlarını ve RADIUS bağlantısını yönetir. Ağ envanteri için yönetici etkin bir yerel IPv4 ağı seçer. Bir yenilemede en çok 256 adres kapsanır. Cihaz erişilebilirliği ICMP ile, yerel MAC bilgileri işletim sisteminin ARP tablosuyla doğrulanır.
 
+[PMYS 0.1.8](https://github.com/ozgurentegrasyon-pmys/pmys/tree/v0.1.8) · [Docker Hub](https://hub.docker.com/r/cserma/pmys-aeks/tags?name=0.1.8)
+
 ## Docker ile kullanım
 
 Modül PMYS ağ geçidi üzerinden çalışır. Oturum açma, ajan kaydı ve modüllerin birlikte başlatılması için [PMYS kurulum yönergesini](https://github.com/ozgurentegrasyon-pmys/pmys) izleyin.

@@ -1,0 +1,7 @@
+<form action="{% url 'device_delete' device.id %}" method="post" class="d-inline-block" data-pmys-form data-success-path="{% url 'device_list' %}" onsubmit="if (!confirm('Cihaz kalıcı olarak silinsin mi?')) {event.stopPropagation(); return false;}">
+    {% csrf_token %}
+    <div class="alert alert-danger" role="alert" data-form-error hidden></div>
+    <button type="submit" class="pm-button btn btn-danger">
+        <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#trash-2"></use></svg> Sil
+    </button>
+</form>
