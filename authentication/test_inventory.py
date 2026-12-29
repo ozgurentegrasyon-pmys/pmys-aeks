@@ -11,8 +11,17 @@ from authentication.views.ag_tarama_sis import ag_tarama_sistem_view_2, manage_t
 
 class InventoryScopeTests(SimpleTestCase):
     def test_rejects_public_reserved_overbroad_and_unstructured_input(self):
-        for value in ("0.0.0.0/0", "127.0.0.0/24", "169.254.2.0/24", "::1/128",
-                      "198.51.100.0/24", "10.5.0.0/16", "10.0.0.2/24", "--help", None):
+        for value in (
+            "0.0.0.0/0",
+            "127.0.0.0/24",
+            "169.254.2.0/24",
+            "::1/128",
+            "198.51.100.0/24",
+            "10.5.0.0/16",
+            "10.0.0.2/24",
+            "--help",
+            None,
+        ):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 inventory_network(value)
 
@@ -26,9 +35,14 @@ class InventoryScopeTests(SimpleTestCase):
     def test_write_controls_require_trusted_administrator_header(self):
         for view in (manage_target_networks, ag_tarama_sistem_view_2):
             for flag in (None, "0"):
-                with self.subTest(view=view.__name__, flag=flag), patch("subprocess.Popen") as popen:
+                with (
+                    self.subTest(view=view.__name__, flag=flag),
+                    patch("subprocess.Popen") as popen,
+                ):
                     args = {} if flag is None else {"HTTP_X_PMYS_ADMINISTRATOR": flag}
-                    req = RequestFactory().post("/", data={}, content_type="application/json", **args)
+                    req = RequestFactory().post(
+                        "/", data={}, content_type="application/json", **args
+                    )
                     self.assertEqual(view(req).status_code, 403)
                     popen.assert_not_called()
 

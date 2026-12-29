@@ -3,7 +3,7 @@ from django.utils import timezone
 
 from authentication.models.base import User
 
-from .devices import filter_devices
+from .devices import device_rows, filter_devices
 
 
 def online_devices_view(request):
@@ -12,5 +12,7 @@ def online_devices_view(request):
         User.objects.filter(last_seen__gte=timezone.now() - User.ONLINE_WINDOW), query
     )
     return render(
-        request, "authentication/online_tum_cihazlar.html", {"devices": devices, "query": query}
+        request,
+        "authentication/online_tum_cihazlar.html",
+        {"devices": device_rows(devices), "query": query},
     )

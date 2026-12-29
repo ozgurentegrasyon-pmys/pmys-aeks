@@ -6,10 +6,7 @@
     const updateTheme = () => {
       const dark = parentRoot.classList.contains("dark");
       document.documentElement.classList.toggle("dark", dark);
-      document.documentElement.setAttribute(
-        "data-bs-theme",
-        dark ? "dark" : "light",
-      );
+      document.documentElement.setAttribute("data-bs-theme", dark ? "dark" : "light");
     };
     updateTheme();
     if (window.parent !== window)
@@ -34,19 +31,23 @@
   });
 
   const originalFetch = window.fetch.bind(window);
-  const prefix = "/apps/" + window.location.pathname.split("/")[2];
+  const prefix = window.location.pathname.startsWith("/api/modules/aeks/")
+    ? "/api/modules/aeks"
+    : "/apps/aeks";
   let session;
   function loadSession() {
     if (session) return session;
     session = originalFetch("/api/auth/me", {
       credentials: "same-origin",
-    }).then((response) => {
-      if (!response.ok) throw new Error("PMYS oturumu doğrulanamadı.");
-      return response.json();
-    }).catch(error => {
-      session = null;
-      throw error;
-    });
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error("PMYS oturumu doğrulanamadı.");
+        return response.json();
+      })
+      .catch((error) => {
+        session = null;
+        throw error;
+      });
     return session;
   }
   function scoped(input) {
@@ -91,15 +92,16 @@
 
   async function checkLock() {
     try {
-      const response = await originalFetch(prefix + "/lock/status/", {cache: "no-store"});
+      const response = await originalFetch(prefix + "/lock/status/", { cache: "no-store" });
       if (!response.ok) return;
       const status = await response.json();
       const lockPage = window.location.pathname === prefix + "/lock/";
       if (status.is_locked && !lockPage) window.location.replace(prefix + "/lock/");
-      if (lockPage && Boolean(document.getElementById("unlockBtn")) !== status.is_locked) window.location.reload();
+      if (lockPage && Boolean(document.getElementById("unlockBtn")) !== status.is_locked)
+        window.location.reload();
     } catch {}
   }
-  window.addEventListener("storage", event => {
+  window.addEventListener("storage", (event) => {
     if (event.key === "pmys-aeks-lock") checkLock();
   });
   document.addEventListener("visibilitychange", () => {
@@ -114,8 +116,11 @@
   document.addEventListener("submit", async (event) => {
     if (event.defaultPrevented) return;
     const form = event.target;
-    if (!form.matches('form[data-pmys-form][method="post" i]') ||
-        !window.location.pathname.startsWith(prefix + "/")) return;
+    if (
+      !form.matches('form[data-pmys-form][method="post" i]') ||
+      !window.location.pathname.startsWith(prefix + "/")
+    )
+      return;
     event.preventDefault();
     if (form.getAttribute("aria-busy") === "true") return;
 
@@ -152,7 +157,8 @@
     if (event.persisted) {
       session = null;
       checkLock();
-      document.querySelectorAll('form[data-pmys-form][aria-busy="true"]')
+      document
+        .querySelectorAll('form[data-pmys-form][aria-busy="true"]')
         .forEach((form) => setFormBusy(form, false));
     }
   });

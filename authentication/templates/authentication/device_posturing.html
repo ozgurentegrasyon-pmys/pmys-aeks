@@ -33,13 +33,7 @@
                             <td>{{ device.ip_address }}</td>
                             <td>{{ device.mac_address }}</td>
                             <td>
-                                {% if device.status == 'active' %}
-                                <span class="badge bg-success">{{ device.get_status_display }}</span>
-                                {% elif device.status == 'quarantined' %}
-                                <span class="badge bg-warning text-dark">Karantinada</span>
-                                {% else %}
-                                <span class="badge bg-secondary">{{ device.get_status_display }}</span>
-                                {% endif %}
+                                {% include "authentication/device_status.html" with device=device only %}
                             </td>
                             <td>{{ device.last_seen|date:"d.m.Y H:i:s" }}</td>
                             <td class="text-center">
@@ -67,7 +61,7 @@
         <button class="pm-button btn btn-sm btn-outline-primary" type="button" id="refreshHistory">Sonuçları yenile</button>
     </div>
     <p id="deliveryStatus" role="status" aria-live="polite" hidden></p>
-    <div id="postureHistory">
+    <div id="postureHistory" data-page="{{ posture_results.number }}">
     <div class="table-responsive">
         <table class="table pm-device-table table-striped table-hover">
             <thead class="bg-secondary text-white">
@@ -121,9 +115,9 @@
 
     {% if posture_results.has_other_pages %}
     <nav class="d-flex flex-wrap align-items-center gap-3 my-3" aria-label="Cihaz sorgusu sonuçları">
-        {% if posture_results.has_previous %}<a href="?page={{ posture_results.previous_page_number }}">Önceki sayfa</a>{% endif %}
+        {% if posture_results.has_previous %}<a href="?page={{ posture_results.previous_page_number }}&amp;snapshot={{ posture_results.snapshot }}">Önceki sayfa</a>{% endif %}
         <span>Sayfa {{ posture_results.number }} / {{ posture_results.paginator.num_pages }}</span>
-        {% if posture_results.has_next %}<a href="?page={{ posture_results.next_page_number }}">Sonraki sayfa</a>{% endif %}
+        {% if posture_results.has_next %}<a href="?page={{ posture_results.next_page_number }}&amp;snapshot={{ posture_results.snapshot }}">Sonraki sayfa</a>{% endif %}
     </nav>
     {% endif %}
 
@@ -190,6 +184,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let checking = false;
     let sending = false;
     let refreshNeeded = false;
+    let historyRequest = 0;
 
     function message(text, tone) {
         feedback.textContent = text;
@@ -207,21 +202,30 @@ document.addEventListener("DOMContentLoaded", () => {
     async function request(url, options = {}) {
         const response = await fetch(url, { ...options, signal: AbortSignal.timeout(20000), cache: "no-store" });
         const data = await response.json().catch(() => null);
-        if (!response.ok || !data) {
-            throw new Error(data?.message || data?.detail || "Sunucudan yanıt alınamadı.");
+        if (!response.ok || !data || data.status === "error") {
+            throw new Error(data?.message || data?.detail || data?.error || "Sunucudan yanıt alınamadı.");
         }
         return data;
     }
     async function loadHistory(firstPage) {
+        const id = ++historyRequest;
         const url = new URL(location.href);
-        if (firstPage) url.searchParams.delete("page");
+        if (firstPage) {
+            url.searchParams.delete("page");
+            url.searchParams.delete("snapshot");
+        }
         const response = await fetch(url, { signal: AbortSignal.timeout(20000), cache: "no-store" });
         if (!response.ok) throw new Error();
         const next = new DOMParser().parseFromString(await response.text(), "text/html");
         const contents = next.getElementById("postureHistory");
         if (!contents) throw new Error();
+        if (id !== historyRequest) return;
         history.replaceChildren(...contents.childNodes);
-        if (firstPage) window.history.replaceState(null, "", url);
+        const page = contents.dataset.page;
+        history.dataset.page = page;
+        if (page === "1") url.searchParams.delete("page");
+        else url.searchParams.set("page", page);
+        if (url.href !== location.href) window.history.replaceState(window.history.state, "", url);
     }
     async function checkDelivery(manual = false) {
         if (checking) return;
@@ -233,12 +237,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 const url = new URL(location.href);
                 for (const key of Array.from(pending).slice(0, 100)) url.searchParams.append("task", key);
                 const data = await request(url);
+                if (!Array.isArray(data.completed)) throw new Error();
                 for (const key of data.completed) {
                     if (pending.delete(key)) refreshNeeded = true;
                 }
             }
             if (refreshNeeded || manual) {
-                await loadHistory(refreshNeeded);
+                await loadHistory(refreshNeeded || manual);
                 refreshNeeded = false;
             }
             notice(pending.size ? pending.size + " sorgu için yanıt bekleniyor." : "Sorgu sonuçları güncellendi.");
@@ -292,7 +297,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const failures = [];
         await Promise.all(selected.map(async input => {
             try {
-                const data = await request("/api/send-query-to-agent/", {
+                const data = await request("{% url 'send_query_to_agent' %}", {
                     method: "POST",
                     headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
                     body: JSON.stringify({
@@ -301,7 +306,11 @@ document.addEventListener("DOMContentLoaded", () => {
                         query_param: input === packageBox ? name : null,
                     }),
                 });
-                if (!data.task_id) throw new Error("Görev numarası alınamadı.");
+                if (typeof data.task_id !== "string" || !data.task_id.trim() ||
+                    data.task_id.trim() !== data.task_id || data.task_id.length > 128 ||
+                    /[\u0000-\u001f\u007f-\u009f]/.test(data.task_id)) {
+                    throw new Error("Görev numarası alınamadı.");
+                }
                 pending.add(data.task_id);
                 input.checked = false;
             } catch (error) {
@@ -329,9 +338,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!button || button.disabled || !confirm("Bu sorgu sonucu silinsin mi?")) return;
         button.disabled = true;
         try {
-            const response = await request(`/api/posture-results/delete/${button.dataset.resultId}/`, {
+            const response = await request(`{% url 'dashboard' %}api/posture-results/delete/${button.dataset.resultId}/`, {
                 method: "DELETE", headers: { "X-CSRFToken": csrf }
             });
+            if (response.status !== "success") throw new Error();
             button.closest("tr").remove();
             await loadHistory(false);
             notice(response.message);

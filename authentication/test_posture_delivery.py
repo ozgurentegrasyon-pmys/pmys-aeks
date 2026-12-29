@@ -21,8 +21,12 @@ class PostureDeliveryTests(TestCase):
         self.addCleanup(env.stop)
         self.client.defaults.update(HTTP_X_PMYS_INTERNAL="test", HTTP_X_PMYS_USER="operator")
         self.device = User.objects.create(
-            hostname="pardus", mac_address="AA:BB:CC:DD:EE:A1", ip_address="192.0.2.42",
-            role=2, pmys_device_id=uuid4(), last_seen=timezone.now(),
+            hostname="pardus",
+            mac_address="AA:BB:CC:DD:EE:A1",
+            ip_address="192.0.2.42",
+            role=2,
+            pmys_device_id=uuid4(),
+            last_seen=timezone.now(),
         )
 
     def post(self, path, payload):
@@ -33,14 +37,23 @@ class PostureDeliveryTests(TestCase):
         return self.post("/api/send-query-to-agent/", {**payload, **changes})
 
     def report(self, **changes):
-        data = dict(device_id=str(self.device.pmys_device_id), task_id="abc", action="posture_query",
-                    success=True, result={"status": "active", "query_type": "firewall_check"})
+        data = dict(
+            device_id=str(self.device.pmys_device_id),
+            task_id="abc",
+            action="posture_query",
+            success=True,
+            result={"status": "active", "query_type": "firewall_check"},
+        )
         return self.post("/internal/agent/result", {**data, **changes})
 
     def heartbeat(self, **changes):
-        data = dict(device_id=str(self.device.pmys_device_id),
-                    inventory=dict(hostname="pardus", mac_address="aa:bb:cc:dd:ee:a1", ip_address="192.0.2.42"),
-                    telemetry={"identity": {"integrity_hash": "a" * 64}})
+        data = dict(
+            device_id=str(self.device.pmys_device_id),
+            inventory=dict(
+                hostname="pardus", mac_address="aa:bb:cc:dd:ee:a1", ip_address="192.0.2.42"
+            ),
+            telemetry={"identity": {"integrity_hash": "a" * 64}},
+        )
         return self.post("/internal/agent/heartbeat", {**data, **changes})
 
     @patch("authentication.views.device_posturing.submit_task", return_value={"id": "abc"})
@@ -48,15 +61,21 @@ class PostureDeliveryTests(TestCase):
         for kind in ["version_check", "firewall_check", "package_search"]:
             response = self.submit(query_type=kind, query_param=" bash* ")
             self.assertEqual(response.status_code, 202)
-            self.assertEqual(send.call_args.args[2], {
-                "query_type": kind, "query_param": "bash*" if kind == "package_search" else None,
-            })
+            self.assertEqual(
+                send.call_args.args[2],
+                {
+                    "query_type": kind,
+                    "query_param": "bash*" if kind == "package_search" else None,
+                },
+            )
 
     @patch("authentication.views.device_posturing.submit_task", return_value={"id": "abc"})
     def test_invalid_inputs_are_rejected_before_dispatch(self, send):
-        for parameter in [None, "    ", "bad name", "a"*201, ["package"], "-bad", "üç"]:
-            self.assertEqual(self.submit(query_type="package_search", query_param=parameter).status_code, 400)
-        for value in [None, {}, [], False, 1.1, -1, "a", "1"*200]:
+        for parameter in [None, "    ", "bad name", "a" * 201, ["package"], "-bad", "üç"]:
+            self.assertEqual(
+                self.submit(query_type="package_search", query_param=parameter).status_code, 400
+            )
+        for value in [None, {}, [], False, 1.1, -1, "a", "1" * 200]:
             self.assertEqual(self.submit(device_id=value).status_code, 400)
         self.assertEqual(self.submit(query_type=[]).status_code, 400)
         self.assertEqual(self.post("/api/send-query-to-agent/", []).status_code, 400)
@@ -80,11 +99,17 @@ class PostureDeliveryTests(TestCase):
         self.assertEqual(self.report().json()["duplicate"], True)
         self.assertEqual(self.report(device_id=str(uuid4())).status_code, 409)
         self.assertEqual(DevicePostTablo.objects.count(), 1)
-        self.assertEqual(self.client.get("/device-posturing/?task=abc&task=def").json(), {"completed": ["abc"]})
+        self.assertEqual(
+            self.client.get("/device-posturing/?task=abc&task=def").json(), {"completed": ["abc"]}
+        )
 
     def test_unsuccessful_query_preserves_context(self):
-        response = self.report(success=False, result={}, error="Cihaz yanıt vermedi.",
-                               query={"query_type": "package_search", "query_param": "bash"})
+        response = self.report(
+            success=False,
+            result={},
+            error="Cihaz yanıt vermedi.",
+            query={"query_type": "package_search", "query_param": "bash"},
+        )
         self.assertEqual(response.status_code, 200)
         record = DevicePostTablo.objects.get()
         self.assertEqual((record.query_type, record.query_param), ("package_search", "bash"))
@@ -100,9 +125,14 @@ class PostureDeliveryTests(TestCase):
 
     def test_invalid_result_does_not_consume_receipt(self):
         for data in [
-            {"device_id": []}, {"task_id": None}, {"task_id": "t"*129},
-            {"success": "false"}, {"result": ["invalid"]}, {"result": None},
-            {"result": {"query_type": ["bad"]}}, {"result": {"query_type": "firewall_check", "status": []}},
+            {"device_id": []},
+            {"task_id": None},
+            {"task_id": "t" * 129},
+            {"success": "false"},
+            {"result": ["invalid"]},
+            {"result": None},
+            {"result": {"query_type": ["bad"]}},
+            {"result": {"query_type": "firewall_check", "status": []}},
             {"query": {"query_type": "package_search", "query_param": "a" * 300}},
             {"query": {"query_type": "version_check"}},
         ]:
@@ -114,7 +144,9 @@ class PostureDeliveryTests(TestCase):
         self.assertEqual(self.heartbeat().status_code, 200)
         self.assertFalse(Pending.objects.exists())
         self.assertEqual(self.heartbeat(device_id=str(uuid4())).status_code, 409)
-        self.assertEqual(self.heartbeat(inventory={"mac_address":"aa:bb:cc:dd:ee:a2"}).status_code, 409)
+        self.assertEqual(
+            self.heartbeat(inventory={"mac_address": "aa:bb:cc:dd:ee:a2"}).status_code, 409
+        )
         self.assertFalse(Pending.objects.exists())
 
     def test_empty_telemetry_does_not_mark_known_device_as_compromised(self):
@@ -126,19 +158,28 @@ class PostureDeliveryTests(TestCase):
         self.assertFalse(Threat.objects.exists())
 
     def test_invalid_heartbeat_does_not_change_target(self):
-        for data in [{"inventory": []}, {"telemetry": []}, {"telemetry": {"identity": 1}},
-                     {"inventory": {"mac_address": "not-a-mac"}}, {"device_id": 1}]:
+        for data in [
+            {"inventory": []},
+            {"telemetry": []},
+            {"telemetry": {"identity": 1}},
+            {"inventory": {"mac_address": "not-a-mac"}},
+            {"device_id": 1},
+        ]:
             self.assertEqual(self.heartbeat(**data).status_code, 400)
         self.assertFalse(Pending.objects.exists())
 
     def test_repeated_integrity_violation_quarantines_exact_device(self):
         set_device_role(self.device.mac_address, 2)
-        RadUserGroup.objects.create(username=self.device.mac_address.replace(":", "-"), groupname="PERSONEL")
+        RadUserGroup.objects.create(
+            username=self.device.mac_address.replace(":", "-"), groupname="PERSONEL"
+        )
         ButunlukTablo.objects.create(user=self.device, integrity_hash="b" * 64)
         for _ in range(2):
             self.assertEqual(self.heartbeat().status_code, 200)
         self.device.refresh_from_db()
-        self.assertEqual((self.device.status, self.device.old_role, self.device.role), ("quarantined", 2, 5))
+        self.assertEqual(
+            (self.device.status, self.device.old_role, self.device.role), ("quarantined", 2, 5)
+        )
         self.assertEqual(RadCheck.objects.get().username, "KARAN")
         self.assertFalse(RadUserGroup.objects.exists())
         self.assertEqual(Threat.objects.count(), 1)
@@ -149,7 +190,11 @@ class PostureDeliveryTests(TestCase):
         self.device.device_unique_id = "test-key"
         self.device.save()
         response = self.heartbeat(
-            inventory={"hostname": "pardus", "mac_address": "aa:bb:cc:dd:ee:a1", "ip_address": "192.0.2.101"},
+            inventory={
+                "hostname": "pardus",
+                "mac_address": "aa:bb:cc:dd:ee:a1",
+                "ip_address": "192.0.2.101",
+            },
             telemetry={"identity": {"device_unique_id": "test-key"}},
         )
         self.assertEqual(response.status_code, 200)
@@ -162,7 +207,9 @@ class PostureDeliveryTests(TestCase):
         self.assertEqual(self.device.role, 5)
         self.assertEqual(Threat.objects.count(), 1)
 
-    @patch("authentication.views.agent_management_api.set_device_role", side_effect=ValueError("test"))
+    @patch(
+        "authentication.views.agent_management_api.set_device_role", side_effect=ValueError("test")
+    )
     def test_failed_radius_write_rolls_back_partial_registration(self, update):
         ButunlukTablo.objects.create(user=self.device, integrity_hash="b" * 64)
         with self.assertLogs("authentication.views.agent_management_api", level="ERROR"):

@@ -19,7 +19,8 @@ from authentication.views.freeradius_utils import (
 )
 
 from .certificate_review import approve_certificate_review, certificate_changed
-from .devices import clear_group, device_locked
+from authentication.device_address import lock_mac, matching_mac, normalized_mac
+from .devices import clear_group, device_locked, stale_record
 
 logger = logging.getLogger(__name__)
 
@@ -35,11 +36,21 @@ def _map_pending_status_to_user_status(pending_status, is_user_known_before):
 
 
 def _create_or_update_user_from_pending(pending_entry):
-    user_in_db = (
+    matches = list(
         User.objects.select_for_update()
-        .filter(mac_address__iexact=pending_entry.mac_address)
-        .first()
+        .filter(matching_mac(pending_entry.mac_address))
+        .order_by("pk")[:2]
     )
+    if len(matches) > 1:
+        raise IntegrityError("MAC adresi birden fazla cihazla eşleşiyor.")
+    user_in_db = matches[0] if matches else None
+    if (
+        user_in_db
+        and user_in_db.pmys_device_id
+        and pending_entry.pmys_device_id
+        and user_in_db.pmys_device_id != pending_entry.pmys_device_id
+    ):
+        raise IntegrityError("Bekleyen kayıt farklı bir ajana ait.")
     is_user_known_before = user_in_db is not None
     user_status_to_set = _map_pending_status_to_user_status(
         pending_entry.status, is_user_known_before
@@ -50,6 +61,9 @@ def _create_or_update_user_from_pending(pending_entry):
         else None
     )
     initial_registered_at = pending_entry.system_time
+    last_contact = initial_registered_at
+    if user_in_db and user_in_db.last_seen:
+        last_contact = max(last_contact, user_in_db.last_seen)
     review_defaults = {}
     if user_in_db:
         review_defaults["certificate_revocation_status"] = user_in_db.certificate_revocation_status
@@ -88,7 +102,7 @@ def _create_or_update_user_from_pending(pending_entry):
             "certificate_thumbprint": pending_entry.certificate_thumbprint,
             "certificate_revocation_status": "valid",
             "ca_certificate_pem": pending_entry.ca_certificate_pem,
-            "last_seen": timezone.now(),
+            "last_seen": last_contact,
             "device_manufacturer": pending_entry.device_manufacturer,
             "device_model": pending_entry.device_model,
             "status": user_status_to_set,
@@ -147,10 +161,21 @@ def _handle_freeradius_addition(user, pending_entry, request_notes):
 
 
 def pending_for_review(pending_id):
-    return get_object_or_404(
-        Pending.objects.select_for_update().filter(status__in=Pending.REVIEW_STATUSES),
-        pk=pending_id,
-    )
+    pending = Pending.objects.filter(pk=pending_id, status__in=Pending.REVIEW_STATUSES)
+    mac = pending.values_list("mac_address", flat=True).first()
+    lock_mac(mac)
+    return get_object_or_404(pending.select_for_update(), mac_address=mac)
+
+
+def decision_error(data, pending):
+    if not isinstance(data, dict) or not isinstance(data.get("notes", ""), str):
+        return Response({"error": "İşlem bilgilerini kontrol edin."}, status=400)
+    if stale_record(data, pending):
+        return Response(
+            {"error": "Cihaz kaydı değişti. Karar vermeden önce güncel kaydı inceleyin."},
+            status=409,
+        )
+    return None
 
 
 def conflict_response():
@@ -164,9 +189,26 @@ def approve_pending_device(request, pending_id):
     try:
         with transaction.atomic():
             pending = pending_for_review(pending_id)
+            problem = decision_error(request.data, pending)
+            if problem is not None:
+                return problem
+            pending.mac_address = normalized_mac(pending.mac_address)
             if not pending.mac_address:
-                return Response({"error": "Cihazın MAC adresi eksik."}, status=400)
-            notes = request.data.get("notes", "") if isinstance(request.data, dict) else ""
+                return Response({"error": "Cihazın MAC adresi eksik veya geçersiz."}, status=400)
+            if (
+                Pending.objects.filter(
+                    matching_mac(pending.mac_address), status__in=Pending.REVIEW_STATUSES
+                )
+                .exclude(pk=pending.pk)
+                .exists()
+            ):
+                return Response(
+                    {
+                        "error": "Bu MAC adresi için birden fazla istek var. Diğer kayıtları inceleyin."
+                    },
+                    status=409,
+                )
+            notes = request.data.get("notes", "").strip()
             user, created = _create_or_update_user_from_pending(pending)
             pending.status = "approved"
             pending.approval_notes = notes
@@ -213,7 +255,25 @@ def reject_pending_device(request, pending_id):
     try:
         with transaction.atomic():
             pending = pending_for_review(pending_id)
-            notes = request.data.get("notes", "") if isinstance(request.data, dict) else ""
+            problem = decision_error(request.data, pending)
+            if problem is not None:
+                return problem
+            notes = request.data.get("notes", "").strip()
+            if (
+                pending.status == "awaiting_admin_approval"
+                and pending.is_device_known_in_db
+                and pending.pmys_device_id
+            ):
+                User.objects.filter(
+                    matching_mac(pending.mac_address),
+                    pmys_device_id=pending.pmys_device_id,
+                    last_seen__gte=pending.system_time,
+                    device_unique_id__isnull=True,
+                    certificate_serial_number__isnull=True,
+                    certificate_thumbprint__isnull=True,
+                    device_unique_id_509X__isnull=True,
+                    ca_certificate_pem__isnull=True,
+                ).update(pmys_device_id=None, last_seen=None)
             pending.status = "rejected"
             pending.approval_notes = notes
             pending.save(update_fields=["status", "approval_notes"])

@@ -28,7 +28,7 @@
         <div class="col">
             <div class="pm-card card h-100 shadow-sm border-{{ record.integrity_status|butunluk_status_renk }}">
                 <div class="card-body">
-                    <h5 class="card-title d-flex align-items-center">
+                    <h5 class="card-title text-break d-flex align-items-center">
                         <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-primary"><use href="/ui/ikonlar.svg#monitor"></use></svg>
                         {% firstof record.hostname record.user.hostname "Bilinmiyor" %}
                     </h5>
@@ -42,7 +42,7 @@
                     </p>
                     <p class="card-text mb-1 small text-muted">
                         <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-secondary"><use href="/ui/ikonlar.svg#fingerprint"></use></svg>
-                        <strong>Bütünlük özeti:</strong> {{ record.integrity_hash|default:"—"|truncatechars:40 }}
+                        <strong>Bütünlük özeti:</strong> <span class="text-break">{{ record.integrity_hash|default:"—" }}</span>
                     </p>
                     <p class="card-text mb-1">
                         <svg aria-hidden="true" focusable="false" class="pm-icon me-2 text-secondary"><use href="/ui/ikonlar.svg#clock"></use></svg>
@@ -60,7 +60,7 @@
     </div>
     {% else %}
     <div class="alert alert-warning text-center" role="alert">
-        <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#triangle-alert"></use></svg> Sistemde kayıtlı bütünlük bilgisi olan bir cihaz bulunmamaktadır.
+        <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#triangle-alert"></use></svg> {% if query %}Aramanızla eşleşen bütünlük kaydı bulunamadı.{% else %}Henüz bütünlük kaydı yok.{% endif %}
     </div>
     {% endif %}
 
@@ -89,7 +89,7 @@
                     <td>{{ threat.user.ip_address|default:"Bilinmiyor" }}</td>
                     <td>{{ threat.mac_address }}</td>
                     <td>
-                        <span class="badge bg-danger">{{ threat.get_threat_level_display }}</span>
+                        <span class="badge {% if threat.threat_level == 'critical' or threat.threat_level == 'high' %}bg-danger{% elif threat.threat_level == 'medium' %}bg-warning{% else %}bg-secondary{% endif %}">{{ threat.get_threat_level_display }}</span>
                     </td>
                     <td>{{ threat.threat_reason|default:"Belirtilmemiş" }}</td>
                     <td>{{ threat.detected_at|date:"d.m.Y H:i" }}</td>
@@ -114,7 +114,7 @@
     </div>
     {% else %}
     <div class="alert alert-success text-center" role="alert">
-        <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#circle-check"></use></svg> Şu anda bütünlük ihlali olan bir cihaz bulunmamaktadır.
+        <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#circle-check"></use></svg> {% if query %}Aramanızla eşleşen ihlal bulunamadı.{% else %}Bütünlük ihlali kaydı yok.{% endif %}
     </div>
     {% endif %}
 </div>
@@ -131,7 +131,7 @@ document.addEventListener("click", async event => {
     if (!confirm(prompt)) return;
     button.disabled = true;
     try {
-        const url = remove ? `/api/butunluk/delete/${id}/` : `/api/butunluk/resolve/${id}/`;
+        const url = remove ? `{% url 'dashboard' %}api/butunluk/delete/${id}/` : `{% url 'dashboard' %}api/butunluk/resolve/${id}/`;
         const response = await fetch(url, {method: "POST"});
         const data = await response.json().catch(() => ({}));
         if (!response.ok || data.status !== "success") {

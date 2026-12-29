@@ -26,7 +26,7 @@
                         <tr>
                             <td>{{ device.hostname|default:"Bilinmiyor" }}</td>
                             <td>{{ device.ip_address|default:"Bilinmiyor" }}</td>
-                            <td title="{{ device.device_unique_id }}">{{ device.device_unique_id|truncatechars:10 }}</td>
+                            <td title="{{ device.device_unique_id|default:'-' }}">{{ device.device_unique_id|default:"-"|truncatechars:10 }}</td>
                             <td>{{ device.system_time|date:"d.m.Y H:i:s" }}</td>
                             <td>
                                 {% if device.status == 'awaiting_admin_approval' %}
@@ -76,6 +76,7 @@
                                 <button class="pm-button btn btn-info btn-sm view-details-btn"
                                         data-bs-toggle="modal" data-bs-target="#deviceDetailsModal"
                                         data-id="{{ device.id }}"
+                                        data-revision="{{ device.form_revision }}"
                                         data-hostname="{{ device.hostname|default:'Bilinmiyor' }}"
                                         data-ip="{{ device.ip_address|default:'Bilinmiyor' }}"
                                         data-mac="{{ device.mac_address|default:'Bilinmiyor' }}"
@@ -234,6 +235,7 @@
     deviceDetailsModal.addEventListener("show.bs.modal", (function(event) {
         var button = event.relatedTarget;
         var deviceId = button.getAttribute("data-id");
+        deviceDetailsModal.dataset.revision = button.dataset.revision;
         var hostname = button.getAttribute("data-hostname");
         var ipAddress = button.getAttribute("data-ip");
         var macAddress = button.getAttribute("data-mac");
@@ -373,13 +375,13 @@
         if (!confirm(accepting ? "Cihaz kaydı onaylansın mı?" : "Cihaz kaydı reddedilsin mi?")) return;
         approve.disabled = reject.disabled = true;
         try {
-            const response = await fetch(`/api/${action}-device/${id}/`, {
-                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action })
+            const response = await fetch(`{% url 'dashboard' %}api/${action}-device/${id}/`, {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, expected_revision: deviceDetailsModal.dataset.revision })
             });
             const data = await response.json();
             if (!response.ok) {
                 alert(data.message || data.error || data.detail || "İşlem tamamlanamadı.");
-                if (response.status === 404) location.reload();
+                if ([404, 409].includes(response.status)) location.reload();
                 return;
             }
             if (accepting && ["approved", "approved_with_warning"].includes(data.status) && data.user_id) {

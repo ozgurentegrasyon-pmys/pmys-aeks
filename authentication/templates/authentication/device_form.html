@@ -27,7 +27,10 @@
 
             <form method="post" data-pmys-form data-success-path="{% url 'device_list' %}" action="{% if device %}{% url 'device_edit' device.id %}{% else %}{% url 'device_create' %}{% endif %}">
                 {% csrf_token %}
-                {% if device %}<input type="hidden" name="expected_role" value="{{ device.role }}">{% endif %}
+                {% if device %}
+                <input type="hidden" name="expected_role" value="{{ device.role }}">
+                {% if revision %}<input type="hidden" name="expected_revision" value="{{ revision }}">{% endif %}
+                {% endif %}
                 <div class="alert alert-danger" data-form-error role="alert" hidden></div>
 
                 <fieldset class="mb-4 p-3 border rounded aeks-device-fields">
@@ -49,8 +52,8 @@
                             <input type="text" class="form-control" id="mac_address" name="mac_address"
                                 value="{{ display_mac_address|default_if_none:'' }}"
                                 required
-                                pattern="[0-9A-Fa-f]{12}|([0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}|([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}"
-                                title="MAC adresini 12 haneli, iki noktalı veya tireli girin.">
+                                pattern="[0-9A-Fa-f]{12}|([0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}|([0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}|([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}"
+                                title="MAC adresini bitişik, noktalı, iki noktalı veya tireli girin.">
                             <small class="form-text text-muted">Örnek biçim: 00-11-22-33-44-55</small>
                         </div>
 
@@ -58,11 +61,9 @@
                             <label for="role" class="form-label">Cihaz Rolü (VLAN Grubu) <span class="text-danger">*</span></label>
                             <select class="form-select" id="role" name="role" required>
                                 <option value="" disabled {% if not values.role %}selected{% endif %}>Rol seçin</option>
-                                <option value="1" {% if values.role|stringformat:"s" == "1" %}selected{% endif %}>1 - Yönetici (VLAN 13)</option>
-                                <option value="2" {% if values.role|stringformat:"s" == "2" %}selected{% endif %}>2 - Personel (VLAN 10)</option>
-                                <option value="3" {% if values.role|stringformat:"s" == "3" %}selected{% endif %}>3 - Misafir (VLAN 11)</option>
-                                <option value="4" {% if values.role|stringformat:"s" == "4" %}selected{% endif %}>4 - IoT Cihazları (VLAN 12)</option>
-                                <option value="5" {% if values.role|stringformat:"s" == "5" %}selected{% endif %}>5 - Karantina (VLAN 20)</option>
+                                {% for role in roles %}
+                                <option value="{{ role.value }}" {% if values.role|stringformat:"s" == role.value|stringformat:"s" %}selected{% endif %}>{{ role.value }} - {{ role.label }}</option>
+                                {% endfor %}
                             </select>
                         </div>
                     </div>

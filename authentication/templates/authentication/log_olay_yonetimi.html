@@ -70,15 +70,15 @@
         display: inline-block;
         font-size: 0.8rem;
     }
-    .type-success { background-color: var(--pm-success-soft); color: var(--pm-success); } 
-    .type-warning { background-color: var(--pm-warning-soft); color: var(--pm-warning); } 
-    .type-danger { background-color: var(--pm-danger-soft); color: var(--pm-danger); } 
-    .type-info { background-color: var(--pm-info-soft); color: var(--pm-info); } 
+    .type-success { background-color: var(--pm-success-soft); color: var(--pm-success); }
+    .type-warning { background-color: var(--pm-warning-soft); color: var(--pm-warning); }
+    .type-danger { background-color: var(--pm-danger-soft); color: var(--pm-danger); }
+    .type-info { background-color: var(--pm-info-soft); color: var(--pm-info); }
 
     .pagination-container {
         padding-top: 1.5rem;
     }
-    .pagination-container .page-item a, 
+    .pagination-container .page-item a,
     .pagination-container .page-item span {
         border-radius: 50%;
         width: 40px;
@@ -107,7 +107,7 @@
             <h1 class="pm-page-title">İşlem kayıtları</h1>
             <div class="log-search-bar">
                 <form action="{% url 'log_olay_yonetimi' %}" method="get" class="d-flex">
-                    <input type="text" name="q" class="form-control me-2" 
+                    <input type="text" name="q" class="form-control me-2"
                            aria-label="İşlem kayıtlarında ara" placeholder="Kayıtlarda ara" value="{{ query|default_if_none:'' }}">
                     <button type="submit" class="pm-button btn btn-light">Ara</button>
                 </form>
@@ -164,7 +164,7 @@
                     <ul class="pagination justify-content-center flex-wrap">
                         {% if logs.has_previous %}
                             <li class="page-item">
-                                <a class="page-link" href="?page={{ logs.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}" aria-label="Önceki">
+                                <a class="page-link" href="?page={{ logs.previous_page_number }}&amp;snapshot={{ logs.snapshot }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}" aria-label="Önceki">
                                     <span aria-hidden="true">&laquo;</span>
                                 </a>
                             </li>
@@ -181,14 +181,14 @@
                                 <li class="page-item active"><span class="page-link">{{ i }}</span></li>
                             {% elif i > logs.number|add:'-3' and i < logs.number|add:'3' %}
                                 <li class="page-item">
-                                    <a class="page-link" href="?page={{ i }}{% if query %}&q={{ query|urlencode }}{% endif %}">{{ i }}</a>
+                                    <a class="page-link" href="?page={{ i }}&amp;snapshot={{ logs.snapshot }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}">{{ i }}</a>
                                 </li>
                             {% endif %}
                         {% endfor %}
 
                         {% if logs.has_next %}
                             <li class="page-item">
-                                <a class="page-link" href="?page={{ logs.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}" aria-label="Sonraki">
+                                <a class="page-link" href="?page={{ logs.next_page_number }}&amp;snapshot={{ logs.snapshot }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}" aria-label="Sonraki">
                                     <span aria-hidden="true">&raquo;</span>
                                 </a>
                             </li>

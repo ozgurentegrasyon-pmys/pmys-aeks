@@ -45,22 +45,25 @@ def format_posture_result(result_data):
     status = result_data.get("status")
     data = result_data.get("data")
     if status == "success" and isinstance(data, dict) and "os_name" in data:
-        return format_html(
-            "<strong>Sistem:</strong> {} · <strong>Kimlik:</strong> {} · <strong>Sürüm:</strong> {} · <strong>Türev:</strong> {}",
-            data.get("os_name", "Bilinmiyor"),
-            data.get("version_id", "Bilinmiyor"),
-            data.get("version", "Bilinmiyor"),
-            data.get("id_like", "Yok"),
-        )
+        name = data.get("os_name") or "Bilinmiyor"
+        version = data.get("version") or data.get("version_id")
+        if version:
+            return format_html("<strong>{}</strong> {}", name, version)
+        return format_html("<strong>{}</strong>", name)
+    if status == "active":
+        return format_html('<strong class="text-success">{}</strong>', "Etkin")
+    if status == "inactive":
+        return format_html('<strong class="text-danger">{}</strong>', "Etkin değil")
     tone, label = {
-        "inactive": ("danger", "Etkin değil"),
-        "active": ("success", "Etkin"),
         "success": ("success", "Başarılı"),
         "installed": ("success", "Kurulu"),
         "not_found": ("warning", "Bulunamadı"),
     }.get(str(status), ("secondary", "Durum"))
     return format_html(
-        '<span class="text-{}">{}:</span> {}', tone, label, result_data.get("message") or "Açıklama yok."
+        '<span class="text-{}">{}:</span> {}',
+        tone,
+        label,
+        result_data.get("message") or "Açıklama yok.",
     )
 
 
@@ -70,6 +73,12 @@ def suggestion_text(value):
     return format_html_join(
         "",
         "{}",
-        ((format_html("<strong>{}</strong>", text) if i % 2 and i < len(fragments) - 1 else text,)
-         for i, text in enumerate(fragments)),
+        (
+            (
+                format_html("<strong>{}</strong>", text)
+                if i % 2 and i < len(fragments) - 1
+                else text,
+            )
+            for i, text in enumerate(fragments)
+        ),
     )

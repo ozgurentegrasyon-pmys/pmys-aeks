@@ -21,7 +21,9 @@ class RoleFormTests(TestCase):
             hostname="deneme", ip_address="192.0.2.10", mac_address=self.mac, role=3
         )
         self.legacy_rule = RadCheck.objects.create(
-            username="misafir", attribute="Calling-Station-Id", op="==",
+            username="misafir",
+            attribute="Calling-Station-Id",
+            op="==",
             value=self.mac.replace(":", "-").lower(),
         )
 
@@ -59,8 +61,12 @@ class RoleFormTests(TestCase):
         self.device.save(update_fields=["device_unique_id"])
         response = self.client.post(
             f"/devices/edit/{self.device.pk}/",
-            {"hostname": "deneme", "ip_address": "192.0.2.10", "role": "5",
-             "mac_address": self.mac.replace(":", "-")},
+            {
+                "hostname": "deneme",
+                "ip_address": "192.0.2.10",
+                "role": "5",
+                "mac_address": self.mac.replace(":", "-"),
+            },
             HTTP_ACCEPT="application/json",
         )
         self.assertEqual(response.status_code, 200)

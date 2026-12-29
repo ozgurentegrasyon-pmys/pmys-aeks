@@ -1,5 +1,6 @@
-from django.db.models import Q
 from django.db.models.functions import Upper
+
+from authentication.device_address import matching_mac, normalized_mac
 
 from .models import RadCheck
 
@@ -8,10 +9,8 @@ ROLE_GROUPS = {1: "MGMT", 2: "PERSONEL", 3: "MISAFIR", 4: "IOT", 5: "KARAN"}
 
 
 def clear_device_role(mac_address):
-    colon = mac_address.replace("-", ":")
-    dash = colon.replace(":", "-")
     RadCheck.objects.alias(group_name=Upper("username")).filter(
-        Q(value__iexact=colon) | Q(value__iexact=dash),
+        matching_mac(mac_address, "value"),
         attribute="Calling-Station-Id",
         op="==",
         group_name__in=ROLE_GROUPS.values(),
@@ -20,10 +19,13 @@ def clear_device_role(mac_address):
 
 def set_device_role(mac_address, role):
     group = ROLE_GROUPS[role]
-    clear_device_role(mac_address)
+    mac = normalized_mac(mac_address)
+    if not mac:
+        raise ValueError("Cihazın MAC adresi geçersiz.")
+    clear_device_role(mac)
     RadCheck.objects.create(
         username=group,
         attribute="Calling-Station-Id",
         op="==",
-        value=mac_address.replace("-", ":").upper(),
+        value=mac.upper(),
     )

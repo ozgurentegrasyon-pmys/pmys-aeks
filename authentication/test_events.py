@@ -20,10 +20,15 @@ class EventTests(TestCase):
         self.token = patch.dict(os.environ, PMYS_INTERNAL_TOKEN="aeks-events-test")
         self.token.start()
         self.addCleanup(self.token.stop)
-        self.client.defaults.update(HTTP_X_PMYS_USER="operator", HTTP_X_PMYS_INTERNAL="aeks-events-test")
+        self.client.defaults.update(
+            HTTP_X_PMYS_USER="operator", HTTP_X_PMYS_INTERNAL="aeks-events-test"
+        )
         self.device = User.objects.create(
-            hostname="İşlem-Ölçüm", mac_address="02:00:00:00:00:21",
-            ip_address="192.0.2.21", role=2, device_unique_id_509X_gercerligi=True,
+            hostname="İşlem-Ölçüm",
+            mac_address="02:00:00:00:00:21",
+            ip_address="192.0.2.21",
+            role=2,
+            device_unique_id_509X_gercerligi=True,
         )
         set_device_role(self.device.mac_address, 2)
 
@@ -31,13 +36,20 @@ class EventTests(TestCase):
         return self.client.post(path, {} if body is None else body, content_type="application/json")
 
     def report(self, value):
-        return self.post("/api/butunluk-ihlali/", {
-            "mac_address": self.device.mac_address, "integrity_hash": value,
-        })
+        return self.post(
+            "/api/butunluk-ihlali/",
+            {
+                "mac_address": self.device.mac_address,
+                "integrity_hash": value,
+            },
+        )
 
     def event(self, kind="malware", reason="İhlal"):
         return Threat.objects.create(
-            user=self.device, mac_address=self.device.mac_address, threat_type=kind, threat_reason=reason
+            user=self.device,
+            mac_address=self.device.mac_address,
+            threat_type=kind,
+            threat_reason=reason,
         )
 
     def check_device(self, role, status, group):
@@ -48,7 +60,9 @@ class EventTests(TestCase):
     def test_both_views_resolve_to_the_same_role_and_digest(self):
         self.assertEqual(self.report("a" * 64).status_code, 201)
         for digest, action in (("b", "butunluk/resolve"), ("c", "resolve-threat")):
-            RadUserGroup.objects.create(username=self.device.mac_address.replace(":", "-"), groupname="legacy")
+            RadUserGroup.objects.create(
+                username=self.device.mac_address.replace(":", "-"), groupname="legacy"
+            )
             for _ in range(2):
                 self.assertEqual(self.report(digest * 64).status_code, 403)
             self.assertFalse(RadUserGroup.objects.exists())
@@ -59,7 +73,9 @@ class EventTests(TestCase):
             self.check_device(2, "active", "PERSONEL")
             self.assertIsNone(self.device.old_role)
             baseline = ButunlukTablo.objects.get()
-            self.assertEqual((baseline.integrity_hash, baseline.integrity_status), (digest * 64, "ok"))
+            self.assertEqual(
+                (baseline.integrity_hash, baseline.integrity_status), (digest * 64, "ok")
+            )
             record.refresh_from_db()
             closed = record.resolved_at
             count = LogYonetimi.objects.count()
@@ -98,7 +114,9 @@ class EventTests(TestCase):
         self.report("b" * 64)
         record = Threat.objects.get()
         Pending.objects.create(
-            mac_address=self.device.mac_address, is_device_known_in_db=True, status="awaiting_admin_approval"
+            mac_address=self.device.mac_address,
+            is_device_known_in_db=True,
+            status="awaiting_admin_approval",
         )
         for path in ("resolve-threat", "butunluk/resolve"):
             self.assertEqual(self.post(f"/api/{path}/{record.pk}/").status_code, 409)
@@ -132,10 +150,14 @@ class EventTests(TestCase):
         self.check_device(2, "active", "PERSONEL")
 
     def test_unusable_integrity_reports_never_create_a_reference(self):
-        for data in ([], {"mac_address": 3}, {"mac_address": self.device.mac_address, "integrity_hash": []},
-                     {"mac_address": self.device.mac_address, "integrity_hash": "bilinmiyor"},
-                     {"mac_address": "nonexistent", "integrity_hash": "b" * 64},
-                     {"mac_address": self.device.mac_address, "integrity_hash": "b" * 65}):
+        for data in (
+            [],
+            {"mac_address": 3},
+            {"mac_address": self.device.mac_address, "integrity_hash": []},
+            {"mac_address": self.device.mac_address, "integrity_hash": "bilinmiyor"},
+            {"mac_address": "nonexistent", "integrity_hash": "b" * 64},
+            {"mac_address": self.device.mac_address, "integrity_hash": "b" * 65},
+        ):
             self.assertEqual(self.post("/api/butunluk-ihlali/", data).status_code, 400)
         self.assertFalse(ButunlukTablo.objects.exists())
 
@@ -148,7 +170,9 @@ class EventTests(TestCase):
         self.assertEqual(task.content, "Günlükleri incele")
         path = f"/update-todo/{task.pk}/"
         for body in ([], {}, {"is_completed": "false"}, {"content": None}, {"content": " "}):
-            self.assertEqual(self.client.put(path, body, content_type="application/json").status_code, 400)
+            self.assertEqual(
+                self.client.put(path, body, content_type="application/json").status_code, 400
+            )
         updated = self.client.put(path, {"is_completed": True}, content_type="application/json")
         self.assertTrue(updated.json()["is_completed"])
         self.assertEqual(self.client.delete(f"/delete-todo/{task.pk}/").status_code, 200)
@@ -166,31 +190,45 @@ class EventTests(TestCase):
         item.refresh_from_db()
         self.assertIn("Bir", item.suggestion_text)
         self.assertNotIn("İki", item.suggestion_text)
-        response = self.client.post("/suggestions/", {"action": "dismiss", "suggestion_id": item.pk})
+        response = self.client.post(
+            "/suggestions/", {"action": "dismiss", "suggestion_id": item.pk}
+        )
         self.assertTrue(response.json()["success"])
         call_command("generate_suggestions", stdout=io.StringIO())
         self.assertFalse(Suggestion.objects.filter(is_dismissed=False).exists())
-        for data in ({}, {"action":"dismiss","suggestion_id":"xyz"}, {"action":"dismiss","suggestion_id":"9"*24}):
+        for data in (
+            {},
+            {"action": "dismiss", "suggestion_id": "xyz"},
+            {"action": "dismiss", "suggestion_id": "9" * 24},
+        ):
             self.assertEqual(self.client.post("/suggestions/", data).status_code, 400)
 
     def test_logs_and_incidents_search_across_pages_and_turkish_letters(self):
         stamp = timezone.now()
         for i in range(62):
-            LogYonetimi.objects.create(action_type="Güncelleme", action_time=stamp, message=f"İşlem Ölçüm {i}")
+            LogYonetimi.objects.create(
+                action_type="Güncelleme", action_time=stamp, message=f"İşlem Ölçüm {i}"
+            )
         expected = list(LogYonetimi.objects.order_by("-pk").values_list("pk", flat=True))
         pages = []
         for n in range(1, 4):
-            response = self.client.get("/log_yonetimi/", {"q":"islem olcum", "page":n})
+            response = self.client.get("/log_yonetimi/", {"q": "islem olcum", "page": n})
             pages.extend(item.pk for item in response.context["logs"])
         self.assertEqual(pages, expected)
         self.event("integrity")
         for path in ("/tehdit_analiz/", "/butunluk-ihlal-analiz/"):
-            self.assertContains(self.client.get(path, {"q":"olcum"}), self.device.hostname)
+            self.assertContains(self.client.get(path, {"q": "olcum"}), self.device.hostname)
 
     def test_notifications_keep_newer_items_unread(self):
         first = Notification.objects.create(message="Birinci")
         second = Notification.objects.create(message="İkinci")
         self.assertEqual(self.client.get("/api/notifications/count/").json()["unread_count"], 2)
-        reply = self.post("/notifications/mark_as_read/", {"notification_ids":[str(first.pk)]})
+        reply = self.post("/notifications/mark_as_read/", {"notification_ids": [str(first.pk)]})
         self.assertEqual(reply.json()["unread_count"], 1)
-        self.assertEqual([r["id"] for r in self.client.get("/api/notifications/get_new/").json()["notifications"]], [second.pk])
+        self.assertEqual(
+            [
+                r["id"]
+                for r in self.client.get("/api/notifications/get_new/").json()["notifications"]
+            ],
+            [second.pk],
+        )

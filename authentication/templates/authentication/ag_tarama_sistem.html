@@ -286,7 +286,7 @@
         if (!confirm("Bu ağ bloğunu silmek istediğinizden emin misiniz? Bu işlem geri alınamaz.")) {
             return;
         }
-        fetch(`/api/target-networks/delete/${networkId}/`, {
+        fetch(`{% url 'dashboard' %}api/target-networks/delete/${networkId}/`, {
             method: "DELETE",
             headers: {
                 "X-Requested-With": "XMLHttpRequest",

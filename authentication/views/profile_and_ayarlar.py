@@ -14,12 +14,14 @@ from authentication.views.network_settings import public_network_settings
 @api_view(["GET"])
 def get_admin_info(request):
     admin = AdminUserInfo.objects.filter(pk=1).first() or AdminUserInfo(pk=1)
-    return Response({
-        "username": admin.username,
-        "has_password": admin.has_password(),
-        "can_manage": request.headers.get("X-PMYS-Administrator") == "1",
-        **public_network_settings(admin),
-    })
+    return Response(
+        {
+            "username": admin.username,
+            "has_password": admin.has_password(),
+            "can_manage": request.headers.get("X-PMYS-Administrator") == "1",
+            **public_network_settings(admin),
+        }
+    )
 
 
 def check_current(request, admin):
@@ -37,7 +39,12 @@ def check_current(request, admin):
 @transaction.atomic
 def update_admin_username(request):
     value = request.data.get("new_username") if isinstance(request.data, dict) else None
-    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 100 or not value.isprintable():
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value.strip()) > 100
+        or not value.isprintable()
+    ):
         return Response({"error": "1 ile 100 karakter arasında geçerli bir ad girin."}, status=400)
     value = value.strip()
     if AdminUserInfo.objects.exclude(pk=1).filter(username=value).exists():
@@ -46,6 +53,14 @@ def update_admin_username(request):
     denied = check_current(request, admin)
     if denied is not None:
         return denied
+    if request.data.get("expected_username", admin.username) != admin.username:
+        return Response(
+            {
+                "error": "Yönetici adı değişti. Güncel adı yükleyip yeniden deneyin.",
+                "current_username": admin.username,
+            },
+            status=409,
+        )
     if admin.username != value:
         admin.username = value
         admin.save(update_fields=["username"])
@@ -64,7 +79,9 @@ def set_admin_password(request):
     if denied is not None:
         return denied
     admin.set_password(new)
-    log_action(request.user, "Kilit parolası değiştirildi", "AEKS ekran kilidi parolası kaydedildi.")
+    log_action(
+        request.user, "Kilit parolası değiştirildi", "AEKS ekran kilidi parolası kaydedildi."
+    )
     return Response({"message": "Kilit parolası kaydedildi.", "has_password": True})
 
 
@@ -80,7 +97,9 @@ def remove_admin_password(request):
             return denied
         admin.remove_password()
         ScreenLock.objects.all().delete()
-        log_action(request.user, "Kilit parolası kaldırıldı", "AEKS ekran kilidi parolası kaldırıldı.")
+        log_action(
+            request.user, "Kilit parolası kaldırıldı", "AEKS ekran kilidi parolası kaldırıldı."
+        )
     return Response({"message": "Kilit parolası kaldırıldı.", "has_password": False})
 
 

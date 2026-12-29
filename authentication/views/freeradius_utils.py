@@ -54,19 +54,29 @@ def reload_radius():
         raise ValueError("RADIUS servisi hazır değil.")
 
 
+def validated_ca(value):
+    if not isinstance(value, str) or len(value) > 65536:
+        raise ValueError("Geçersiz CA sertifikası.")
+    pem = value.strip()
+    if not re.fullmatch(
+        r"-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----", pem
+    ):
+        raise ValueError("Tek bir PEM sertifikası gerekli.")
+    certificate = x509.load_pem_x509_certificate(pem.encode("ascii"))
+    if not certificate.extensions.get_extension_for_class(x509.BasicConstraints).value.ca:
+        raise ValueError("Sertifika bir CA sertifikası değil.")
+    if not certificate.not_valid_before_utc <= now() < certificate.not_valid_after_utc:
+        raise ValueError("CA sertifikasının geçerlilik süresi uygun değil.")
+    return certificate
+
+
 def add_ca_certificate_to_freeradius(device_unique_id, ca_certificate_pem):
     path = None
     previous = None
     changed = False
     try:
         path = certificate_path(device_unique_id)
-        if not isinstance(ca_certificate_pem, str) or len(ca_certificate_pem) > 65536:
-            raise ValueError("Geçersiz CA sertifikası.")
-        certificate = x509.load_pem_x509_certificate(ca_certificate_pem.encode())
-        if not certificate.extensions.get_extension_for_class(x509.BasicConstraints).value.ca:
-            raise ValueError("Sertifika bir CA sertifikası değil.")
-        if not certificate.not_valid_before_utc <= now() <= certificate.not_valid_after_utc:
-            raise ValueError("CA sertifikasının geçerlilik süresi uygun değil.")
+        certificate = validated_ca(ca_certificate_pem)
         previous = path.read_bytes() if path.exists() else None
         atomic_write(path, certificate.public_bytes(serialization.Encoding.PEM))
         changed = True

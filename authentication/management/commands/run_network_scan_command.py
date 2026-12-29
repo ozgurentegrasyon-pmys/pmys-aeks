@@ -28,8 +28,11 @@ def arp_addresses():
 def reachable(address):
     result = subprocess.run(
         ["ping", "-4", "-n", "-c", "1", "-W", "1", str(address)],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        timeout=4, check=False,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=4,
+        check=False,
     )
     if result.returncode not in (0, 1):
         raise CommandError("ICMP sorgusu çalıştırılamadı. Önceki envanter korundu.")
@@ -43,12 +46,16 @@ class Command(BaseCommand):
         parser.add_argument("--networks", nargs="+", required=True)
 
     def handle(self, *args, **options):
-        active = set(TargetNetwork.objects.filter(is_active=True).values_list("network_cidr", flat=True))
+        active = set(
+            TargetNetwork.objects.filter(is_active=True).values_list("network_cidr", flat=True)
+        )
         try:
             networks = selected_networks(options["networks"], active)
         except ValueError as error:
             raise CommandError(str(error)) from error
-        descriptor = os.open("/tmp/pmys-aeks-inventory.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        descriptor = os.open(
+            "/tmp/pmys-aeks-inventory.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600
+        )
         with os.fdopen(descriptor, "r+") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -61,7 +68,9 @@ class Command(BaseCommand):
         try:
             online = {ip for ip in sorted(targets, key=ipaddress.IPv4Address) if reachable(ip)}
         except (OSError, subprocess.TimeoutExpired) as error:
-            raise CommandError("Erişilebilirlik denetimi tamamlanamadı. Önceki envanter korundu.") from error
+            raise CommandError(
+                "Erişilebilirlik denetimi tamamlanamadı. Önceki envanter korundu."
+            ) from error
         hardware = arp_addresses()
         known = {device.ip_address: device for device in User.objects.filter(ip_address__in=online)}
         with transaction.atomic():

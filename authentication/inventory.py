@@ -1,6 +1,8 @@
 from ipaddress import IPv4Network
 
-PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+PRIVATE_NETWORKS = tuple(
+    IPv4Network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
 MAX_ADDRESSES = 256
 
 
@@ -11,7 +13,9 @@ def inventory_network(value):
         network = IPv4Network(value, strict=True)
     except ValueError as error:
         raise ValueError("Ağ adresini ve ağ maskesini kontrol edin.") from error
-    if network.num_addresses > MAX_ADDRESSES or not any(network.subnet_of(block) for block in PRIVATE_NETWORKS):
+    if network.num_addresses > MAX_ADDRESSES or not any(
+        network.subnet_of(block) for block in PRIVATE_NETWORKS
+    ):
         raise ValueError("En çok 256 adres içeren özel bir IPv4 ağı seçin.")
     return network
 

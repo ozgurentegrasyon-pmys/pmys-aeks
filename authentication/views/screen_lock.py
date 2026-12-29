@@ -25,11 +25,15 @@ def state(request):
 @require_GET
 def lock_screen_view(request):
     admin = AdminUserInfo.objects.filter(pk=1).first()
-    return render(request, "authentication/lock.html", {
-        **state(request),
-        "has_password": bool(admin and admin.has_password()),
-        "can_manage": request.headers.get("X-PMYS-Administrator") == "1",
-    })
+    return render(
+        request,
+        "authentication/lock.html",
+        {
+            **state(request),
+            "has_password": bool(admin and admin.has_password()),
+            "can_manage": request.headers.get("X-PMYS-Administrator") == "1",
+        },
+    )
 
 
 def failure(message, status=400, **extra):
@@ -43,7 +47,7 @@ def change_lock(request, lock):
     except (ValueError, UnicodeError):
         return failure("Geçersiz istek.")
     password = data.get("password") if isinstance(data, dict) else None
-    if not isinstance(password, str) or not password or len(password) > 1024:
+    if not isinstance(password, str) or not password.strip() or len(password) > 1024:
         return failure("Kilit parolasını girin.")
     if not request.pmys_session:
         return failure("Oturum bilgisi alınamadı. Yeniden giriş yapın.", 403)

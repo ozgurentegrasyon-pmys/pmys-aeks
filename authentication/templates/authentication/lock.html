@@ -39,15 +39,28 @@
     form.onsubmit = async event => {
         event.preventDefault();
         if (button.disabled) return;
+        if (!field.value.trim()) {
+            field.value = "";
+            message.textContent = "Kilit parolasını girin.";
+            field.focus();
+            return;
+        }
         button.disabled = true;
         message.textContent = "";
         try {
             const response = await fetch(locked ? "{% url 'unlock_screen' %}" : "{% url 'start_lock' %}", {
-                method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({password:field.value})
+                method: "POST",
+                signal: AbortSignal.timeout(20000),
+                headers: {"Content-Type":"application/json"},
+                body: JSON.stringify({password:field.value})
             });
             const data = await response.json();
-            if (!response.ok || data.status !== "success") {
-                message.textContent = data.message || data.detail || "İşlem tamamlanamadı.";
+            if (data?.has_no_password === true) {
+                location.reload();
+                return;
+            }
+            if (!response.ok || data?.status !== "success" || data.is_locked !== !locked) {
+                message.textContent = data?.message || data?.detail || data?.error || "İşlem tamamlanamadı.";
                 return;
             }
             try { localStorage.setItem("pmys-aeks-lock",String(Date.now())); } catch {}

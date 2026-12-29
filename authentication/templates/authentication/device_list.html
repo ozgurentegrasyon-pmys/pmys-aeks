@@ -103,7 +103,7 @@
                             <dd class="col-sm-8 text-dark">{{ device.mac_address|default:"Bilgi Yok" }}</dd>
 
                             <dt class="col-sm-4 text-secondary">Rol/Grup:</dt>
-                            <dd class="col-sm-8 text-dark">{{ device.get_role_display }}</dd>
+                            <dd class="col-sm-8 text-dark">{{ device.role_label }}</dd>
                         </dl>
                     </div>
                     <div class="col-md-6">
@@ -113,7 +113,7 @@
                             <dd class="col-sm-8 text-dark">{{ device.registered_at|date:"d.m.Y H:i:s" }}</dd>
 
                             <dt class="col-sm-4 text-secondary">Son Görülme:</dt>
-                            <dd class="col-sm-8 text-dark">{{ device.last_seen|default:"Hiç Görülmedi"|date:"d.m.Y H:i:s" }}</dd>
+                            <dd class="col-sm-8 text-dark">{{ device.last_seen|date:"d.m.Y H:i:s"|default:"Henüz bağlanmadı" }}</dd>
 
                             <dt class="col-sm-4 text-secondary">Bağlantı Durumu:</dt>
                             <dd class="col-sm-8">
@@ -124,9 +124,7 @@
 
                             <dt class="col-sm-4 text-secondary">Cihaz Durumu:</dt>
                             <dd class="col-sm-8">
-                                <span class="badge bg-{% if device.status == 'active' %}success{% elif device.status == 'threat_detected' %}danger{% elif device.status == 'integrity_compromised' %}warning{% else %}info{% endif %}">
-                                    {% if device.status == "quarantined" %}Karantina{% else %}{{ device.get_status_display }}{% endif %}
-                                </span>
+                                {% include "authentication/device_status.html" with device=device only %}
                                 {% if device.threat_reason %}
                                     <small class="d-block text-danger mt-1 fst-italic">{{ device.threat_reason }}</small>
                                 {% endif %}

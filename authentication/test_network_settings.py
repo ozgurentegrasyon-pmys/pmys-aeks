@@ -18,7 +18,11 @@ class RadiusSettingsTests(TestCase):
             "HTTP_X_PMYS_INTERNAL": "module-test",
             "HTTP_X_PMYS_ACTOR": "%C3%87a%C4%9Fr%C4%B1",
         }
-        self.web_headers = {"HTTP_X_PMYS_INTERNAL": "module-test", "HTTP_X_PMYS_USER": "operator"}
+        self.web_headers = {
+            "HTTP_X_PMYS_INTERNAL": "module-test",
+            "HTTP_X_PMYS_USER": "operator",
+            "HTTP_X_PMYS_ADMINISTRATOR": "1",
+        }
         self.secret = "test-secret-must-stay-private"
         self.admin = AdminUserInfo.objects.create(
             pk=1, ap_ip="192.0.2.1", shared_secret_key=self.secret

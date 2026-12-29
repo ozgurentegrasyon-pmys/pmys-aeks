@@ -1,11 +1,16 @@
 import os
 
 import requests
+from cryptography.hazmat.primitives import serialization
+from django.views.decorators.cache import never_cache
 from django.http import HttpResponse
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from .freeradius_utils import validated_ca
 
+
+@never_cache
 @api_view(["GET"])
 def server_certificate(request):
     try:
@@ -15,7 +20,9 @@ def server_certificate(request):
             timeout=(3, 10),
         )
         response.raise_for_status()
-        certificate = response.json()["certificate"]
+        certificate = validated_ca(response.json()["certificate"]).public_bytes(
+            serialization.Encoding.PEM
+        )
         result = HttpResponse(certificate, content_type="application/x-pem-file")
         result["Content-Disposition"] = 'attachment; filename="pmys-radius-ca.pem"'
         return result

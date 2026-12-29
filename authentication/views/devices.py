@@ -1,72 +1,88 @@
+import hashlib
 import ipaddress
+import json
 import logging
-import re
 
 from django.contrib import messages
-from django.db import DatabaseError, connection, transaction
-from django.db.models import CharField, Func, Q, TextField, Value
-from django.db.models.functions import Cast, Concat, Lower
+from django.db import DatabaseError, transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from pmys_integration.models import RadUserGroup
+from pmys_integration.models import RadGroupReply, RadUserGroup
 from pmys_integration.radius import ROLE_GROUPS, clear_device_role, set_device_role
 
+from authentication.device_address import lock_mac, matching_mac, normalized_mac
 from authentication.models.base import User
 from authentication.utils import log_action
 
+from .event_search import search_records
 from .freeradius_utils import remove_ca_certificate_from_freeradius
 
 logger = logging.getLogger(__name__)
 
 
-def filter_devices(queryset, query):
-    devices = queryset.order_by("hostname", "pk")
-    if not query:
-        return devices
-    source = "ÇçĞğİIıÖöŞşÜüÂâÎîÛû"
-    target = "ccggiiioossuuaaiiuu"
-    translation = str.maketrans(source, target)
+def record_revision(record):
+    fields = {
+        field.attname: getattr(record, field.attname)
+        for field in record._meta.concrete_fields
+        if field.name not in {"system_time", "last_seen", "guvenlik_durumu_puani"}
+    }
+    return hashlib.sha256(json.dumps(fields, sort_keys=True, default=str).encode()).hexdigest()
 
-    def fold(value):
-        return str(value or "").translate(translation).lower()
 
-    values = Concat(
-        "hostname",
-        Value(" "),
-        "ip_address",
-        Value(" "),
-        "mac_address",
-        Value(" "),
-        "device_unique_id",
-        Value(" "),
-        Cast("pmys_device_id", CharField()),
-        output_field=TextField(),
-    )
-    if connection.vendor == "sqlite":
-        connection.ensure_connection()
-        connection.connection.create_function("aeks_fold", 1, fold)
-        folded = Func(values, function="aeks_fold", output_field=TextField())
-    else:
-        folded = Lower(
-            Func(
-                values, Value(source), Value(target), function="TRANSLATE", output_field=TextField()
-            )
+def stale_record(data, record):
+    return "expected_revision" in data and data["expected_revision"] != record_revision(record)
+
+
+def role_choices():
+    labels = {
+        "MGMT": "Yönetim",
+        "PERSONEL": "Personel",
+        "MISAFIR": "Misafir",
+        "IOT": "IoT cihazı",
+        "KARAN": "Karantina",
+    }
+    vlans = dict(
+        RadGroupReply.objects.filter(
+            groupname__in=ROLE_GROUPS.values(), attribute="Tunnel-Private-Group-Id"
         )
-    devices = devices.alias(search_text=folded)
-    for term in fold(query).split():
-        match = Q(search_text__contains=term)
-        if re.fullmatch(r"[0-9a-f:-]+", term):
-            compact = term.replace("-", "").replace(":", "")
-            if len(compact) == 12:
-                term = ":".join(compact[i : i + 2] for i in range(0, 12, 2))
-            match |= Q(mac_address__icontains=term.replace("-", ":")) | Q(
-                mac_address__icontains=term.replace(":", "-")
-            )
-        if term.isascii() and term.isdecimal() and len(term) < 19:
-            match |= Q(pk=int(term))
-        devices = devices.filter(match)
+        .order_by("pk")
+        .values_list("groupname", "value")
+    )
+    roles = []
+    for value, group in ROLE_GROUPS.items():
+        name = labels.get(group, group)
+        vlan = f"VLAN {vlans[group]}" if vlans.get(group) else ""
+        roles.append(
+            {
+                "value": value,
+                "name": name,
+                "label": f"{name} ({vlan})" if vlan else name,
+                "desc": " · ".join(filter(None, [f"RADIUS grubu: {group}", vlan])),
+            }
+        )
+    return roles
+
+
+def device_rows(devices, roles=None):
+    labels = {role["value"]: role["label"] for role in (roles or role_choices())}
+    for device in devices:
+        device.form_revision = record_revision(device)
+        device.role_label = labels.get(device.role, "Tanımsız rol")
     return devices
+
+
+def filter_devices(queryset, query):
+    return search_records(
+        queryset.order_by("hostname", "pk"),
+        query,
+        "hostname",
+        "ip_address",
+        "mac_address",
+        "device_unique_id",
+        "pmys_device_id",
+        device_ids=True,
+    )
 
 
 def device_locked(device):
@@ -77,15 +93,18 @@ def device_locked(device):
 
 
 def clear_group(mac):
-    colon = mac.replace("-", ":")
-    RadUserGroup.objects.filter(
-        Q(username__iexact=colon) | Q(username__iexact=colon.replace(":", "-"))
-    ).delete()
+    RadUserGroup.objects.filter(matching_mac(mac, "username")).delete()
+
+
+def clear_unassigned_address(mac):
+    if not User.objects.filter(matching_mac(mac)).exists():
+        clear_device_role(mac)
+        clear_group(mac)
 
 
 def device_list_view(request):
     query = request.GET.get("q", "").strip()
-    devices = filter_devices(User.objects.all(), query)
+    devices = device_rows(filter_devices(User.objects.all(), query))
     saved = request.GET.get("saved")
     if saved in ("created", "updated"):
         messages.success(request, "Cihaz eklendi." if saved == "created" else "Cihaz güncellendi.")
@@ -108,10 +127,13 @@ def device_form(request, device_id=None):
     editing = device_id is not None
     device = get_object_or_404(User, pk=device_id) if editing else None
     if request.method != "POST":
+        display_mac = (normalized_mac(device.mac_address) or device.mac_address) if editing else ""
         context = {
             "device": device,
             "values": device,
-            "display_mac_address": device.mac_address.replace(":", "-") if editing else "",
+            "roles": role_choices(),
+            "revision": record_revision(device) if editing else "",
+            "display_mac_address": display_mac.replace(":", "-"),
         }
         return render(request, "authentication/device_form.html", context)
 
@@ -127,6 +149,8 @@ def device_form(request, device_id=None):
         context = {
             "device": device if editing else None,
             "values": data,
+            "roles": role_choices(),
+            "revision": data.get("expected_revision", ""),
             "display_mac_address": data.get("mac_address", "").replace(":", "-"),
         }
         return render(request, "authentication/device_form.html", context)
@@ -146,18 +170,18 @@ def device_form(request, device_id=None):
             return invalid("Geçerli bir IP adresi girin.")
         if len(ip_address) > 50 or "%" in ip_address:
             return invalid("Geçerli bir IP adresi girin.")
-    if not re.fullmatch(
-        r"(?:[0-9A-Fa-f]{12}|[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2})",
-        mac,
-    ):
+    mac_address = normalized_mac(mac)
+    if not mac_address:
         return invalid("MAC adresini 00-11-22-33-44-55 biçiminde girin.")
-    digits = mac.replace("-", "").replace(":", "").lower()
-    mac_address = ":".join(digits[i : i + 2] for i in range(0, len(digits), 2))
     role = int(role_value)
     try:
         with transaction.atomic():
+            original = device.mac_address if editing else None
+            lock_mac(original, mac_address)
             if editing:
                 device = get_object_or_404(User.objects.select_for_update(), pk=device_id)
+                if device.mac_address != original or stale_record(data, device):
+                    return invalid("Cihaz bilgileri değişti. Formu yeniden açın.", 409)
                 if "expected_role" in data and data["expected_role"] != str(device.role):
                     return invalid("Cihazın rolü değişti. Formu yeniden açın.", 409)
                 if device_locked(device) and role != 5:
@@ -165,10 +189,7 @@ def device_form(request, device_id=None):
                         "Cihazın güvenlik kısıtlaması kaldırılmadan bu rol atanamaz.", 409
                     )
             existing = User.objects.exclude(pk=device_id) if editing else User.objects.all()
-            if existing.filter(
-                Q(mac_address__iexact=mac_address)
-                | Q(mac_address__iexact=mac_address.replace(":", "-"))
-            ).exists():
+            if existing.filter(matching_mac(mac_address)).exists():
                 return invalid("Bu MAC adresi başka bir cihazda kayıtlı.")
             shared_ip = (
                 (not editing or ip_address != device.ip_address)
@@ -177,7 +198,7 @@ def device_form(request, device_id=None):
             )
             old_mac = device.mac_address if editing else None
             old_hostname = device.hostname if editing else None
-            if old_mac and old_mac.lower().replace("-", ":") == mac_address:
+            if old_mac and normalized_mac(old_mac) == mac_address:
                 mac_address = old_mac
             fields = {
                 "hostname": hostname,
@@ -194,18 +215,23 @@ def device_form(request, device_id=None):
                 "device_unique_id",
             ):
                 if field in data:
-                    fields[field] = data[field] or None
+                    value = data[field].strip()
+                    limit = User._meta.get_field(field).max_length
+                    if limit and len(value) > limit:
+                        return invalid("Donanım bilgisi izin verilen uzunluğu aşıyor.")
+                    fields[field] = value or None
+            unique_id = fields.get("device_unique_id")
+            if unique_id and existing.filter(device_unique_id=unique_id).exists():
+                return invalid("Bu donanım kimliği başka bir cihaza ait.", 409)
             if editing:
                 for name, value in fields.items():
                     setattr(device, name, value)
                 device.save(update_fields=fields)
                 if old_mac and old_mac != mac_address:
-                    clear_device_role(old_mac)
+                    clear_unassigned_address(old_mac)
             else:
                 device = User.objects.create(**fields)
             set_device_role(mac_address, role)
-            if old_mac and old_mac != mac_address:
-                clear_group(old_mac)
             clear_group(mac_address)
             group = ROLE_GROUPS[role]
             log_action(
@@ -258,14 +284,19 @@ def device_delete_view(request, device_id):
         return failed("Silme işlemi için POST isteği gerekiyor.", 405)
     try:
         with transaction.atomic():
+            original = (
+                User.objects.filter(pk=device_id).values_list("mac_address", flat=True).first()
+            )
+            lock_mac(original)
             device = User.objects.select_for_update().filter(pk=device_id).first()
             if not device:
                 return failed("Cihaz artık kayıtlı değil.", 404)
+            if device.mac_address != original or stale_record(request.POST, device):
+                return failed("Cihaz bilgileri değişti. Silmeden önce listeyi yenileyin.", 409)
             name, mac = device.hostname, device.mac_address
             certificate_id = device.device_unique_id if device.ca_certificate_pem else None
-            clear_device_role(mac)
-            clear_group(mac)
             device.delete()
+            clear_unassigned_address(mac)
             log_action(
                 user=request.user,
                 action_type="Cihaz Silindi",

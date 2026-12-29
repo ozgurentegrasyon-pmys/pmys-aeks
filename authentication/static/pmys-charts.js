@@ -1,7 +1,18 @@
 (function () {
   const root = document.documentElement;
   const listeners = new Set();
-  const roles = ["accent", "secondary", "info", "success", "warning", "danger", "ink", "muted", "line", "surface"];
+  const roles = [
+    "accent",
+    "secondary",
+    "info",
+    "success",
+    "warning",
+    "danger",
+    "ink",
+    "muted",
+    "line",
+    "surface",
+  ];
 
   function palette() {
     const probe = document.createElement("span");
@@ -38,19 +49,19 @@
         for (const dataset of chart.data.datasets) {
           const roles = dataset.pmysColors;
           if (Array.isArray(roles)) {
-            dataset.backgroundColor = roles.map(role => colors[role]);
+            dataset.backgroundColor = roles.map((role) => colors[role]);
             dataset.borderColor = colors.surface;
           } else if (roles) {
             dataset.backgroundColor = colors[roles];
           }
         }
-      }
+      },
     });
-    window.watchPmysChartTheme(palette => {
+    window.watchPmysChartTheme((palette) => {
       colors = palette;
       Chart.defaults.color = colors.muted;
       Chart.defaults.borderColor = colors.line;
-      Object.values(Chart.instances).forEach(chart => chart.update("none"));
+      Object.values(Chart.instances).forEach((chart) => chart.update("none"));
     });
   };
 })();

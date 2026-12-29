@@ -57,7 +57,7 @@
     }
     .todo-content {
         word-wrap: break-word;
-        overflow-wrap: break-word;
+        overflow-wrap: anywhere;
     }
     .btn-group {
         flex-shrink: 0;
@@ -126,7 +126,7 @@
                     </div>
                 </div>
                 <div class="card-footer bg-light border-0 py-2">
-                    <a href="{% url 'tehditler_analiz' %}" class="card-footer-link text-danger">Ayrıntıları gör <svg aria-hidden="true" focusable="false" class="pm-icon ms-2"><use href="/ui/ikonlar.svg#arrow-right"></use></svg></a>
+                    <a href="{% url 'tehditler_analiz' %}?status=open" class="card-footer-link text-danger">Ayrıntıları gör <svg aria-hidden="true" focusable="false" class="pm-icon ms-2"><use href="/ui/ikonlar.svg#arrow-right"></use></svg></a>
                 </div>
             </div>
         </div>
@@ -200,10 +200,8 @@
 <script src="{% static 'authentication/js/chart.min.js' %}"></script>
 <script src="{% static 'pmys-charts.js' %}"></script>
 <script>document.addEventListener("DOMContentLoaded", (function() {
-    const totalDevices = parseInt("{{ total_devices_count }}") || 0;
     const onlineDevicesCount = parseInt("{{ online_devices_count }}") || 0;
     const offlineDevicesCount = parseInt("{{ offline_devices_count }}") || 0;
-    const dbTotalDevices = parseInt("{{ DB_total_devices_count }}") || 0;
     const registeredScanCount = parseInt("{{ registered_scan_count }}") || 0;
     const notRegisteredScanCount = parseInt("{{ not_registered_scan_count }}") || 0;
     const resolvedThreatsCount = parseInt("{{ resolved_threats_count }}") || 0;
@@ -214,7 +212,8 @@
     const iotCount = parseInt("{{ iot_count }}") || 0;
     const quarantineCount = parseInt("{{ quarantine_count }}") || 0;
     const authorizationActualData = [ adminCount, employeeCount, guestCount, iotCount, quarantineCount ];
-    enablePmysChartJsTheme();
+    const chartsAvailable = typeof Chart === "function" && typeof enablePmysChartJsTheme === "function";
+    if (chartsAvailable) enablePmysChartJsTheme();
     function createDoughnutChart(ctx, labels, data, colors) {
         const chart = ctx.canvas;
         if (!data.some(value => value > 0)) {
@@ -224,8 +223,16 @@
             chart.replaceWith(empty);
             return;
         }
+        const summary = labels.map((label, i) => label + ": " + data[i]).join(", ");
+        if (!chartsAvailable) {
+            const details = document.createElement("p");
+            details.className = "small text-center";
+            details.textContent = summary;
+            chart.replaceWith(details);
+            return;
+        }
         chart.setAttribute("role", "img");
-        chart.setAttribute("aria-label", labels.map((label, i) => label + ": " + data[i]).join(", "));
+        chart.setAttribute("aria-label", summary);
         new Chart(ctx, {
             type: "doughnut",
             data: {
@@ -279,15 +286,24 @@ async function saveTodo(url, method, data) {
         body: JSON.stringify(data)
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !(result.id || result.status === "success")) {
-        throw new Error(result.error || result.detail || "Görev kaydedilemedi. Sayfayı yenileyip tekrar deneyin.");
+    const valid = method === "DELETE"
+        ? result?.status === "success"
+        : Number.isInteger(result?.id) && result.id > 0 && typeof result.content === "string" &&
+          result.content.trim() && typeof result.is_completed === "boolean";
+    if (!response.ok || !valid) {
+        throw new Error(result?.error || result?.detail || "Görev kaydedilemedi. Sayfayı yenileyip tekrar deneyin.");
     }
     return result;
 }
 
 async function createTodo() {
     const content = todoInput.value.trim();
-    if (!content || addTodoBtn.disabled) return;
+    if (addTodoBtn.disabled) return;
+    if (!content) {
+        showTodoError("Görevin içeriğini yazın.");
+        todoInput.focus();
+        return;
+    }
     showTodoError("");
     addTodoBtn.disabled = true;
     todoInput.readOnly = true;
@@ -329,10 +345,10 @@ todoList.addEventListener("click", async event => {
     row.querySelectorAll("input,button").forEach(item => item.disabled = true);
     try {
         if (removing) {
-            await saveTodo(`/delete-todo/${id}/`, "DELETE");
+            await saveTodo(`{% url 'dashboard' %}delete-todo/${id}/`, "DELETE");
             row.remove();
         } else {
-            const result = await saveTodo(`/update-todo/${id}/`, "PUT", {is_completed:control.checked});
+            const result = await saveTodo(`{% url 'dashboard' %}update-todo/${id}/`, "PUT", {is_completed:control.checked});
             control.checked = result.is_completed;
             const text = row.querySelector(".todo-content");
             text.classList.toggle("text-decoration-line-through", result.is_completed);

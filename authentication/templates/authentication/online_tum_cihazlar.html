@@ -20,7 +20,7 @@
     {% if messages %}
         <div class="message-container">
             {% for message in messages %}
-                <div class="alert alert-{{ message.tags }} alert-dismissible fade show custom-alert" role="alert">
+                <div class="alert {{ message.tags }} alert-dismissible fade show custom-alert" role="alert">
                     {{ message }}
                     <button type="button" class="pm-close btn-close" data-bs-dismiss="alert" aria-label="Kapat"><svg class="pm-icon" aria-hidden="true" focusable="false"><use href="/ui/ikonlar.svg#x"></use></svg></button>
                 </div>
@@ -61,7 +61,7 @@
         {% empty %}
         <div class="col-12">
             <div class="alert alert-info text-center shadow-sm" role="alert">
-                <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#info"></use></svg> Çevrimiçi cihaz bulunamadı.
+                <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#info"></use></svg> {% if query %}Aramanızla eşleşen cihaz yok.{% else %}Çevrimiçi cihaz yok.{% endif %}
             </div>
         </div>
         {% endfor %}
@@ -97,7 +97,7 @@
                             <dd class="col-sm-8 text-dark">{{ device.mac_address|default:"Bilgi Yok" }}</dd>
 
                             <dt class="col-sm-4 text-secondary">Rol/Grup:</dt>
-                            <dd class="col-sm-8 text-dark">{{ device.get_role_display }}</dd>
+                            <dd class="col-sm-8 text-dark">{{ device.role_label }}</dd>
                         </dl>
 
                         <h6 class="text-primary border-bottom pb-2 mb-3 mt-4"><svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#hard-drive"></use></svg>Donanım Kimlikleri</h6>
@@ -136,7 +136,7 @@
                             <dd class="col-sm-8 text-dark">{{ device.registered_at|date:"d.m.Y H:i:s" }}</dd>
 
                             <dt class="col-sm-4 text-secondary">Son Görülme:</dt>
-                            <dd class="col-sm-8 text-dark">{{ device.last_seen|default:"Hiç Görülmedi"|date:"d.m.Y H:i:s" }}</dd>
+                            <dd class="col-sm-8 text-dark">{{ device.last_seen|date:"d.m.Y H:i:s"|default:"Henüz bağlanmadı" }}</dd>
 
                             <dt class="col-sm-4 text-secondary">Bağlantı Durumu:</dt>
                             <dd class="col-sm-8">
@@ -147,9 +147,7 @@
 
                             <dt class="col-sm-4 text-secondary">Cihaz Durumu:</dt>
                             <dd class="col-sm-8">
-                                <span class="badge bg-info">
-                                    <svg aria-hidden="true" focusable="false" class="pm-icon me-1"><use href="/ui/ikonlar.svg#circle-check"></use></svg> Kayıtlı Cihaz
-                                </span>
+                                {% include "authentication/device_status.html" with device=device only %}
                                 {% if device.threat_reason %}
                                     <small class="d-block text-danger mt-1 fst-italic">{{ device.threat_reason }}</small>
                                 {% endif %}

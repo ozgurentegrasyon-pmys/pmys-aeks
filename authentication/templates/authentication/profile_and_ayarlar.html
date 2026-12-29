@@ -110,9 +110,11 @@
             method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)
         });
         const body = await response.json().catch(() => null);
-        if (!response.ok || !body || typeof body !== "object") {
+        if (!response.ok || !body || typeof body !== "object" || Array.isArray(body) ||
+            (data !== undefined && (typeof body.message !== "string" || !body.message.trim()))) {
             const error = new Error(body?.error || body?.detail || "İşlem tamamlanamadı. Yeniden deneyin.");
             error.status = response.status;
+            error.currentUsername = body?.current_username;
             throw error;
         }
         return body;
@@ -130,7 +132,10 @@
         el("passwordForm").reset();
     }
     function network(data) {
-        if (!Number.isInteger(data.revision)) throw Error("Ağ ayarları alınamadı.");
+        if (!Number.isSafeInteger(data.revision) || data.revision < 0 ||
+            !["ap_ip","switch_ip","firewall_ip"].every(key => typeof data[key] === "string") ||
+            !(data.coa_port === null || Number.isInteger(data.coa_port) && data.coa_port > 0 && data.coa_port <= 65535) ||
+            typeof data.has_shared_secret !== "boolean") throw Error("Ağ ayarları alınamadı.");
         revision = data.revision;
         for (const [key,id] of Object.entries({ap_ip:"apIpInput",switch_ip:"switchIpInput",firewall_ip:"firewallIpInput",coa_port:"coaPortInput"}))
             el(id).value = data[key] ?? "";
@@ -158,6 +163,8 @@
     async function save(form, message, operation) {
         if (!canManage || form.getAttribute("aria-busy") === "true") return;
         const inputs = [...form.querySelectorAll("button,input")];
+        if (form.id === "networkSettingsForm") inputs.push(el("reloadNetwork"));
+        if (form.id === "passwordForm") inputs.push(el("togglePasswordFormBtn"));
         form.setAttribute("aria-busy", "true");
         inputs.forEach(item => item.disabled = true);
         notice(message,"");
@@ -167,6 +174,11 @@
         } catch (error) {
             notice(message, problem(error));
             if (error.status === 409 && form.id === "networkSettingsForm") el("reloadNetwork").hidden = false;
+            if (error.status === 409 && form.id === "usernameEditForm" && typeof error.currentUsername === "string") {
+                el("adminUsername").value = error.currentUsername;
+                el("currentPasswordForUsername").value = "";
+                notice(message, "Yönetici adı “" + error.currentUsername + "” olarak değişti. Kaydetmeden önce yeni adı kontrol edin.");
+            }
         } finally {
             inputs.forEach(item => item.disabled = false);
             form.removeAttribute("aria-busy");
@@ -185,11 +197,11 @@
             return data;
         });
     };
-    el("reloadNetwork").onclick = async () => {
-        try {
+    el("reloadNetwork").onclick = () => {
+        save(el("networkSettingsForm"), "networkSettingsMessage", async () => {
             network(await api("{% url 'update_admin_settings' %}"));
-            notice("networkSettingsMessage","Güncel ayarlar yüklendi.",true);
-        } catch (error) { notice("networkSettingsMessage",problem(error)); }
+            return {message:"Güncel ayarlar yüklendi."};
+        });
     };
     function editName(on) {
         el("usernameEditForm").reset();
@@ -207,8 +219,10 @@
         event.preventDefault();
         save(event.target,"usernameMessage",async () => {
             const data = await api("{% url 'update_admin_username' %}", {
+                expected_username:el("adminUsername").value,
                 new_username:el("newUsername").value.trim(), current_password:el("currentPasswordForUsername").value
             });
+            if (data.username !== el("newUsername").value.trim()) throw Error("Yönetici adı doğrulanamadı.");
             el("adminUsername").value = data.username;
             editName(false);
             return data;
@@ -231,6 +245,7 @@
         save(el("passwordForm"),"passwordMessage",async () => {
             const data = await api(remove ? "{% url 'remove_admin_password' %}" : "{% url 'set_admin_password' %}",
                 remove ? {current_password:current} : {current_password:current,new_password:next});
+            if (data.has_password !== !remove) throw Error("Kilit parolası durumu doğrulanamadı.");
             passwordState(data.has_password);
             editPassword(false);
             return data;

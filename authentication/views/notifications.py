@@ -1,5 +1,6 @@
 from django.shortcuts import render
 from django.http import JsonResponse
+from .history import history_page
 from authentication.models import Notification
 from django.views.decorators.http import require_GET
 import json
@@ -8,7 +9,7 @@ import json
 @require_GET
 def get_notifications(request):
     notifications = Notification.objects.all().order_by("-created_at", "-pk")
-    context = {"notifications": notifications}
+    context = {"notifications": history_page(request, notifications, 30)}
     return render(request, "authentication/bildirimler.html", context)
 
 
@@ -47,10 +48,14 @@ def mark_notifications_as_read(request):
             )
         keys.append(key)
     updated = Notification.objects.filter(id__in=keys, is_read=False).update(is_read=True)
-    return JsonResponse({
-        "success": True, "message": "Bildirimler okundu olarak işaretlendi.",
-        "updated": updated, "unread_count": Notification.objects.filter(is_read=False).count(),
-    })
+    return JsonResponse(
+        {
+            "success": True,
+            "message": "Bildirimler okundu olarak işaretlendi.",
+            "updated": updated,
+            "unread_count": Notification.objects.filter(is_read=False).count(),
+        }
+    )
 
 
 @require_GET
@@ -62,7 +67,9 @@ def get_unread_notification_count(request):
 @require_GET
 def get_new_notifications(request):
     try:
-        new_notifications = Notification.objects.filter(is_read=False).order_by("-created_at", "-pk")
+        new_notifications = Notification.objects.filter(is_read=False).order_by(
+            "-created_at", "-pk"
+        )
         notification_list = [
             {
                 "id": notif.id,

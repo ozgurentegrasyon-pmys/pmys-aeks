@@ -16,7 +16,9 @@ def oneri_paneli(request):
         if action != "dismiss" or not (
             key.isascii() and key.isdecimal() and len(key) <= 19 and 0 < int(key) < 2**63
         ):
-            return JsonResponse({"success": False, "message": "Geçerli bir öneri seçin."}, status=400)
+            return JsonResponse(
+                {"success": False, "message": "Geçerli bir öneri seçin."}, status=400
+            )
         if not Suggestion.objects.filter(pk=int(key)).update(is_dismissed=True):
             return JsonResponse({"success": False, "message": "Öneri bulunamadı."}, status=404)
         return JsonResponse({"success": True, "message": "Öneri listeden kaldırıldı."})

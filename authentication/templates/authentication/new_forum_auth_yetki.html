@@ -53,19 +53,11 @@
                     <span class="text-muted d-block d-lg-inline"><strong>MAC:</strong> {{ user.mac_address }}</span>
                 </div>
                 <div class="col-12 col-lg-2 mb-2 mb-lg-0">
-                    <span class="text-muted d-block d-lg-inline"><strong>Rol:</strong> <span class="badge bg-info text-dark rounded-pill">{{ user.get_role_display }}</span></span>
+                    <span class="text-muted d-block d-lg-inline"><strong>Rol:</strong> <span class="badge bg-info text-dark rounded-pill">{{ user.role_label }}</span></span>
                 </div>
                 <div class="col-12 col-lg-2">
                     <span class="text-muted d-block d-lg-inline"><strong>Durum:</strong>
-                        {% if user.status == 'active' %}
-                            <span class="badge bg-success-subtle text-success-emphasis rounded-pill">Aktif</span>
-                        {% elif user.status == 'threat_detected' %}
-                            <span class="badge bg-danger-subtle text-danger-emphasis rounded-pill">Tehdit Algılandı</span>
-                        {% elif user.status == 'integrity_compromised' %}
-                            <span class="badge bg-warning-subtle text-warning-emphasis rounded-pill">Bütünlük İhlali</span>
-                        {% else %}
-                            <span class="badge bg-secondary-subtle text-secondary-emphasis rounded-pill">{% if user.status == "quarantined" %}Karantina{% else %}{{ user.get_status_display }}{% endif %}</span>
-                        {% endif %}
+                        {% include "authentication/device_status.html" with device=user only %}
                     </span>
                 </div>
             </div>
@@ -91,7 +83,7 @@
         {% empty %}
         <div class="col-12 text-center py-5">
             <div class="alert alert-info">
-                <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#info"></use></svg> Yönetilecek kayıtlı cihaz bulunmamaktadır.
+                <svg aria-hidden="true" focusable="false" class="pm-icon me-2"><use href="/ui/ikonlar.svg#info"></use></svg> {% if q %}Aramanızla eşleşen cihaz yok.{% else %}Henüz kayıtlı cihaz yok.{% endif %}
             </div>
         </div>
         {% endfor %}
@@ -162,7 +154,7 @@
                             <dd class="col-sm-8 text-dark">{{ user.registered_at|date:"d.m.Y H:i:s" }}</dd>
 
                             <dt class="col-sm-4 text-secondary">Son Görülme:</dt>
-                            <dd class="col-sm-8 text-dark">{{ user.last_seen|default:"Hiç Görülmedi"|date:"d.m.Y H:i:s" }}</dd>
+                            <dd class="col-sm-8 text-dark">{{ user.last_seen|date:"d.m.Y H:i:s"|default:"Henüz bağlanmadı" }}</dd>
 
                             <dt class="col-sm-4 text-secondary">Bağlantı Durumu:</dt>
                             <dd class="col-sm-8">
@@ -173,9 +165,7 @@
 
                             <dt class="col-sm-4 text-secondary">Cihaz Durumu:</dt>
                             <dd class="col-sm-8">
-                                <span class="badge bg-{% if user.status == 'active' %}success{% elif user.status == 'threat_detected' %}danger{% elif user.status == 'integrity_compromised' %}warning{% else %}info{% endif %}">
-                                    {% if user.status == "quarantined" %}Karantina{% else %}{{ user.get_status_display }}{% endif %}
-                                </span>
+                                {% include "authentication/device_status.html" with device=user only %}
                                 {% if user.threat_reason %}
                                     <small class="d-block text-danger mt-1 fst-italic">{{ user.threat_reason }}</small>
                                 {% endif %}
@@ -249,6 +239,7 @@
             {% csrf_token %}
             <input type="hidden" name="device_id" value="{{ user.id }}">
             <input type="hidden" name="expected_role" value="{{ user.role }}">
+            <input type="hidden" name="expected_revision" value="{{ user.form_revision }}">
             <input type="hidden" name="q" value="{{ request.GET.q }}">
             <div class="modal-body p-3">
                 <div class="alert alert-danger" role="alert" data-form-error hidden></div>

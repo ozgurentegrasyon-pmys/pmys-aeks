@@ -1,0 +1,13 @@
+{% if device.status == "revoked_cert" or device.certificate_revocation_status == "revoked" %}
+    <span class="badge bg-danger">Sertifika İptal Edildi</span>
+{% elif device.certificate_revocation_status != "valid" %}
+    <span class="badge bg-warning text-dark">Sertifika doğrulanamadı</span>
+{% elif device.status == "threat_detected" or device.status == "integrity_compromised" %}
+    <span class="badge bg-danger">{{ device.get_status_display }}</span>
+{% elif device.status == "quarantined" or device.role == 5 %}
+    <span class="badge bg-danger">Karantina</span>
+{% elif device.status == "active" %}
+    <span class="badge bg-success">{{ device.get_status_display }}</span>
+{% else %}
+    <span class="badge bg-secondary">{{ device.get_status_display }}</span>
+{% endif %}
